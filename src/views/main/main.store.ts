@@ -27,7 +27,10 @@ import {
   savedPinnedAt,
   stampLegacyPins,
   activePage,
+  applySavedEmptyPage,
   emptyLayout,
+  findTab,
+  panesInLayout,
   newTabPage,
   savedActivePageIndex,
   savedTabPages,
@@ -139,6 +142,7 @@ import {
   splitPane,
   movePaneByDrop,
   closePane,
+  discardOrphanPanes,
   confirmAndClosePane,
   popOutPane,
   openPopoutWindow,
@@ -675,11 +679,20 @@ async function loadDormantPage(tabId: string, pageId: string, opts: { select: bo
   loadingPageIds.add(page.id)
   const popouts: string[] = []
   let root: LayoutNode
+  const wasArchived = tab.status === 'archived'
   try {
     root = await buildLayout(saved, popouts)
   } finally {
     loadingPageIds.delete(page.id)
   }
+  // The tab may have been archived, unloaded or closed, or the page closed, while the
+  // layout was rebuilt: then the new panes have no home and are closed again.
+  const stillDormant = page.dormantRoot === saved && (tab.status === 'archived') === wasArchived
+  if (!findTab(state.tree, tab.id) || !tab.pages.includes(page) || !stillDormant || (!wasArchived && !page.unloaded)) {
+    discardOrphanPanes(panesInLayout(root))
+    return
+  }
+  applySavedEmptyPage(page, saved)
   // A reactivated archived tab comes back idle with its other pages unloaded; a loaded
   // unloaded page leaves the tab without a status of its own, like any live tab (its
   // status is derived from its panes when saved).
@@ -781,6 +794,7 @@ async function restorePages(
       page.unloaded = true
     } else {
       page.root = await buildLayout(saved.root, popouts)
+      applySavedEmptyPage(page, saved.root)
     }
     pages.push(page)
   }

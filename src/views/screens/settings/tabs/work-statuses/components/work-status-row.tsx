@@ -1,15 +1,6 @@
 import { Component } from '@geajs/core'
 import './work-status-row.css'
-
-export interface WorkStatusRowProps {
-  id: string
-  title: string
-  color: string
-  onTitle: (raw: string) => string
-  onColor: (color: string) => void
-  onMove: (delta: -1 | 1) => void
-  onDelete: () => void
-}
+import type { WorkStatusRowProps } from './work-status-row.types'
 
 // One configured work status: title input, colour picker, move up/down, delete. The
 // inputs are uncontrolled and seeded in onAfterRender (a `value=` binding would make gea

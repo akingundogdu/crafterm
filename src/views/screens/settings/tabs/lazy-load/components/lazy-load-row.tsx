@@ -1,13 +1,6 @@
 import { Component } from '@geajs/core'
 import './lazy-load-row.css'
-
-export interface LazyLoadRowProps {
-  label: string
-  color: string | null
-  checked: boolean
-  disabled: boolean
-  onToggle: (included: boolean) => void
-}
+import type { LazyLoadRowProps } from './lazy-load-row.types'
 
 // One entry of "Always load at startup": a checkbox, the status colour dot (when it is a
 // work status) and the label. The checkbox is uncontrolled and seeded in onAfterRender.

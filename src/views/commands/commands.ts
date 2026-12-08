@@ -49,7 +49,7 @@ import {
   findById,
   findTab,
   findTabByPane,
-  findTabByClaudeSession,
+  findPageByClaudeSession,
   allTabs,
   isDescendant,
   depthOfFolder,
@@ -64,6 +64,7 @@ import {
   activeRoot,
   emptyLayout,
   isEmptyPage,
+  savedEmptyPage,
   newTabPage,
   nextPageTitle,
   pageFocusPane,
@@ -962,15 +963,14 @@ export async function resumeClaudeSession(
   // If this session already lives in the tree, act on THAT node — never spawn a
   // duplicate `claude --resume` in the free area. An archived tab reactivates in
   // place (under its worktree, resuming Claude via buildLayout); a live one is
-  // just selected.
-  const existing = findTabByClaudeSession(
-    state.tree,
-    sessionId,
-    (id) => panes.get(id)?.claudeSessionId === sessionId
-  )
+  // just selected. Either way the page that holds the session is the one opened
+  // (an unloaded page loads first), not only the tab's active page.
+  const hasSession = (id: string): boolean => panes.get(id)?.claudeSessionId === sessionId
+  const existing = findPageByClaudeSession(state.tree, sessionId, hasSession)
   if (existing) {
-    if (existing.status === 'archived') void paneActions.reactivateTab(existing.id)
-    else selectTab(existing.id)
+    const livePane = existing.tab.status === 'archived' ? undefined : panesInLayout(existing.page.root).find(hasSession)
+    if (livePane) selectPane(livePane)
+    else selectPage(existing.tab.id, existing.page.id)
     return
   }
   // No node for it yet: drop the resumed session under the worktree that owns its
@@ -1245,7 +1245,7 @@ export function killPoppedPane(paneId: string): void {
 function dormantizePage(page: TabPage): void {
   // An empty page has nothing to stop; its saved layout is the empty marker.
   if (isEmptyPage(page)) {
-    page.dormantRoot = { type: 'leaf', empty: true }
+    page.dormantRoot = savedEmptyPage(page)
     return
   }
   // A closed or unloaded session does not keep its pop-out windows: close them first,
@@ -1301,7 +1301,9 @@ export async function confirmAndUnloadTab(tabId: string): Promise<void> {
   persistence.save()
 }
 
-export function closePane(paneId: string): void {
+// `keepPage`: the page stays (empty) even when this was the last pane of a
+// single-page tab that hosts no terminal (Close page keeps the last page).
+export function closePane(paneId: string, opts: { keepPage?: boolean } = {}): void {
   poppedOut.delete(paneId)
 
   // A background-process VIEW: tear down only the view (xterm/DOM). The PTY keeps
@@ -1311,7 +1313,7 @@ export function closePane(paneId: string): void {
     destroyPane(paneId)
     const t = findTabByPane(state.tree, paneId)
     const page = t ? pageOfPane(t, paneId) : null
-    if (t && page) dropPaneFromPage(t, page, paneId, false)
+    if (t && page) dropPaneFromPage(t, page, paneId, opts.keepPage === true)
     fixActiveAfterChange()
     requestSidebar()
     renderContent()
@@ -1328,6 +1330,11 @@ export function closePane(paneId: string): void {
     !filePanes.has(paneId) &&
     !codePanes.has(paneId)
   const owningTab = findTabByPane(state.tree, paneId)
+  const closedTerminal = isTerminalPane ? panes.get(paneId) : undefined
+  const closedSession =
+    closedTerminal?.claude && closedTerminal.claudeSessionId
+      ? { id: closedTerminal.claudeSessionId, cwd: closedTerminal.cwd || undefined }
+      : null
 
   if (browsers.has(paneId)) {
     destroyBrowserPane(paneId)
@@ -1354,7 +1361,12 @@ export function closePane(paneId: string): void {
   // and the tab stays in the sidebar (it closes only from the sidebar).
   const owningPage = owningTab ? pageOfPane(owningTab, paneId) : null
   if (owningTab && owningPage) {
-    dropPaneFromPage(owningTab, owningPage, paneId, isTerminalPane)
+    dropPaneFromPage(owningTab, owningPage, paneId, isTerminalPane || opts.keepPage === true)
+    // The page's last pane was a Claude session: keep it resumable from the panel.
+    if (closedSession && isEmptyPage(owningPage)) {
+      owningPage.resumeClaudeSessionId = closedSession.id
+      owningPage.resumeCwd = closedSession.cwd
+    }
     if (state.activePaneId === paneId) state.activePaneId = pageFocusPane(owningPage)
   }
   fixActiveAfterChange()
@@ -1362,6 +1374,20 @@ export function closePane(paneId: string): void {
   renderContent()
   focusActivePane()
   persistence.save()
+}
+
+// Close panes that were built for a page that went away while they spawned. They are
+// in no layout, so nothing else changes; a terminal's statusline file is kept, since
+// its stableId may still live in a saved layout.
+export function discardOrphanPanes(ids: string[]): void {
+  for (const id of ids) {
+    if (panes.has(id)) {
+      destroyPane(id)
+      terminalService.kill(id)
+    } else if (id) {
+      closePane(id)
+    }
+  }
 }
 
 // Take a closed pane out of its page's layout. The page's last pane leaves an empty
@@ -1482,16 +1508,27 @@ export async function fillEmptyPage(tabId: string, pageId: string, claude: boole
   fillingPageIds.add(page.id)
   const loc = findById(state.tree, tab.id)
   const folderId = loc ? folderIdOfList(loc.parent) : null
+  // The Claude button resumes the session this page last held, in its directory.
+  const resumeId = claude ? page.resumeClaudeSessionId : undefined
   let paneId: string
   try {
     paneId = await spawnGroupPane(folderId, {
       title: claude ? 'Claude' : tab.title,
       claude,
-      cwd: await pageStartCwd(tab, folderId)
+      cwd: (resumeId ? page.resumeCwd : undefined) ?? (await pageStartCwd(tab, folderId))
     })
   } finally {
     fillingPageIds.delete(page.id)
   }
+  // The page may have been closed, its tab archived or the page filled while the
+  // terminal spawned: then the new terminal has no home and is closed again.
+  const liveTab = findTab(state.tree, tabId)
+  if (!liveTab || liveTab.status === 'archived' || !liveTab.pages.includes(page) || !isEmptyPage(page)) {
+    discardOrphanPanes([paneId])
+    return
+  }
+  page.resumeClaudeSessionId = undefined
+  page.resumeCwd = undefined
   page.root = { type: 'leaf', paneId }
   page.lastPaneId = paneId
   tab.activePageId = page.id
@@ -1503,8 +1540,14 @@ export async function fillEmptyPage(tabId: string, pageId: string, claude: boole
   updateActive()
   updatePaneActive()
   focusActivePane()
+  if (resumeId) {
+    // Recorded as a fallback, not locked: `claude --resume` continues under a new
+    // session id that refreshPaneInfo picks up (as in resumeClaudeSession).
+    const p = panes.get(paneId)
+    if (p) p.claudeSessionId = resumeId
+  }
   persistence.save()
-  runLaunchCommand(folderId, paneId, claude ? 'claude' : undefined)
+  runLaunchCommand(folderId, paneId, resumeId ? `claude --resume ${resumeId}` : claude ? 'claude' : undefined)
 }
 
 // Show the page `delta` steps from the active one in the active tab, wrapping around.
@@ -1620,7 +1663,7 @@ function closePage(tab: TabNode, page: TabPage): void {
   if (!page.unloaded) {
     for (const id of panesInLayout(page.root).filter(Boolean)) {
       if (poppedOut.delete(id)) terminalService.popoutDock(id)
-      closePane(id)
+      closePane(id, { keepPage: true })
     }
   }
   if (tab.pages.length > 1) {

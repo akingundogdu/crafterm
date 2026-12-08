@@ -4,6 +4,7 @@ import {
   ctxTone,
   paneCtxLines,
   tabCtxSummary,
+  CTX_STALE_MS,
   type ClaudePaneRef
 } from '@views/terminal/statusline-ctx'
 
@@ -52,6 +53,14 @@ describe('tabCtxSummary', () => {
   it('marks the summary dim when the tab is unloaded', () => {
     const snapshots = new Map([['a', snap({ contextPercent: 30 })]])
     expect(tabCtxSummary([refA], true, snapshots)?.dim).toBe(true)
+  })
+
+  it('dims a reading older than the stale limit, keeps a recent one bright', () => {
+    const now = 10 * CTX_STALE_MS
+    const old = new Map([['a', snap({ contextPercent: 92, updatedAt: now - CTX_STALE_MS - 1 })]])
+    const recent = new Map([['a', snap({ contextPercent: 92, updatedAt: now - 1000 })]])
+    expect(tabCtxSummary([refA], false, old, now)?.dim).toBe(true)
+    expect(tabCtxSummary([refA], false, recent, now)?.dim).toBe(false)
   })
 
   it('returns null when no Claude pane has a context reading', () => {

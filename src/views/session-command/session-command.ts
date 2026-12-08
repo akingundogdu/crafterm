@@ -22,12 +22,15 @@ export interface SessionCandidate {
   id: string
   isClaude: boolean
   isWorking: boolean
+  // The Claude session state polled from its JSONL; undefined while unknown.
+  claudeStatus?: 'in-progress' | 'question' | 'idle'
 }
 
-// The panes the command goes to: loaded Claude panes that are not working right now.
-// A working session is mid-task, so typing into it would interrupt it.
+// The panes the command goes to: loaded Claude panes whose session is known to be
+// idle and whose terminal is not busy. A working session is mid-task, and a session
+// waiting on a question or permission prompt would take the Enter as an answer.
 export function idleClaudePaneIds(candidates: SessionCandidate[]): string[] {
-  return candidates.filter((c) => c.isClaude && !c.isWorking).map((c) => c.id)
+  return candidates.filter((c) => c.isClaude && !c.isWorking && c.claudeStatus === 'idle').map((c) => c.id)
 }
 
 // The bytes typed into a session: the command followed by Enter.

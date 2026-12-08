@@ -1,7 +1,7 @@
 import { Component } from '@geajs/core'
 import './empty-page.css'
 import { UITexts } from '@texts'
-import { openOnEmptyPage } from './empty-page.store'
+import { claudeButtonLabel, openOnEmptyPage } from './empty-page.store'
 
 // Shown on a tab page with no panes (a new page, or a page whose last terminal
 // closed): opens its first terminal or Claude terminal. Static per render, so the
@@ -29,7 +29,7 @@ class EmptyPage extends Component {
               {T.terminal}
             </button>
             <button class="empty-page-button" onClick={() => openOnEmptyPage(this.tabId, this.pageId, true)}>
-              {T.claude}
+              {claudeButtonLabel(this.tabId, this.pageId)}
             </button>
           </div>
         </div>

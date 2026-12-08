@@ -231,6 +231,10 @@ export interface TabPage {
   // The pane that last had focus on this page; switching back to the page focuses it
   // again. Runtime only (not persisted).
   lastPaneId?: string
+  // An empty page whose last pane was a Claude session keeps that session here, so
+  // the empty-page panel's Claude button resumes it instead of starting a new one.
+  resumeClaudeSessionId?: string
+  resumeCwd?: string
 }
 
 // A terminal session shown as one row in the sidebar.

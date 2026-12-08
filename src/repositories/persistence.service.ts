@@ -1,6 +1,6 @@
 import type { LayoutNode, NodeStatus, SidebarNode, AppNotification, TabNode, TabPage } from '@views/types/types'
 import type { SavedState, SavedSidebarNode, SavedNode, SavedTabNode } from '@repositories/state.types'
-import { defaultPageTitle, isEmptyPage, isTabUnloaded, tabPaneIds } from '@views/tree/tree'
+import { defaultPageTitle, isEmptyPage, isTabUnloaded, savedEmptyPage, tabPaneIds } from '@views/tree/tree'
 import { sectionEnd, sectionStart } from '@services/profiler/profiler.counters'
 import {
   panes,
@@ -124,7 +124,7 @@ function deriveTabStatus(paneIds: string[]): NodeStatus {
 // An empty page is saved as a marked leaf so restore does not spawn a terminal there.
 function serializePageRoot(tab: TabNode, page: TabPage): SavedNode {
   if (page.dormantRoot && (tab.status === 'archived' || page.unloaded)) return page.dormantRoot
-  if (isEmptyPage(page)) return { type: 'leaf', empty: true }
+  if (isEmptyPage(page)) return savedEmptyPage(page)
   return serializeLayout(page.root)
 }
 

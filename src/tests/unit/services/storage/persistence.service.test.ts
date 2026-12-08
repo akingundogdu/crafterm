@@ -238,6 +238,27 @@ describe('tab pages', () => {
     expect(saved.pages[1]).toEqual({ title: 'Page 2', root: { type: 'leaf', empty: true } })
   })
 
+  it('keeps the Claude session an empty page can resume', () => {
+    state.tree = [
+      tabWith(
+        [
+          { id: 'pg1', title: 'Page 1', root: { type: 'leaf', paneId: 'p1' } },
+          {
+            id: 'pg2',
+            title: 'Page 2',
+            root: { type: 'leaf', paneId: '' },
+            resumeClaudeSessionId: 'sess-9',
+            resumeCwd: '/repo'
+          }
+        ],
+        'pg2'
+      )
+    ]
+    persistence.flush()
+    const saved = saveState.mock.calls[0][1].tree[0]
+    expect(saved.pages[1].root).toEqual({ type: 'leaf', empty: true, claudeSessionId: 'sess-9', cwd: '/repo' })
+  })
+
   it('keeps a renamed single page by writing the pages list', () => {
     state.tree = [tabWith([{ id: 'pg1', title: 'Main', root: { type: 'leaf', paneId: 'p1' } }], 'pg1')]
     persistence.flush()

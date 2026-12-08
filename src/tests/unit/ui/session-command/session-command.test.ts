@@ -30,18 +30,27 @@ describe('parseSessionCommand', () => {
 })
 
 describe('idleClaudePaneIds', () => {
-  it('keeps loaded Claude panes that are not working, in order', () => {
+  it('keeps loaded Claude panes that are idle and not working, in order', () => {
     const ids = idleClaudePaneIds([
-      { id: 'a', isClaude: true, isWorking: false },
-      { id: 'b', isClaude: true, isWorking: true },
-      { id: 'c', isClaude: false, isWorking: false },
-      { id: 'd', isClaude: true, isWorking: false }
+      { id: 'a', isClaude: true, isWorking: false, claudeStatus: 'idle' },
+      { id: 'b', isClaude: true, isWorking: true, claudeStatus: 'idle' },
+      { id: 'c', isClaude: false, isWorking: false, claudeStatus: 'idle' },
+      { id: 'd', isClaude: true, isWorking: false, claudeStatus: 'idle' }
     ])
     expect(ids).toEqual(['a', 'd'])
   })
 
+  it('skips a session waiting on a question and one whose state is unknown', () => {
+    const ids = idleClaudePaneIds([
+      { id: 'q', isClaude: true, isWorking: false, claudeStatus: 'question' },
+      { id: 'u', isClaude: true, isWorking: false },
+      { id: 'i', isClaude: true, isWorking: false, claudeStatus: 'idle' }
+    ])
+    expect(ids).toEqual(['i'])
+  })
+
   it('returns nothing when every Claude pane is working or none exist', () => {
-    expect(idleClaudePaneIds([{ id: 'a', isClaude: true, isWorking: true }])).toEqual([])
+    expect(idleClaudePaneIds([{ id: 'a', isClaude: true, isWorking: true, claudeStatus: 'in-progress' }])).toEqual([])
     expect(idleClaudePaneIds([{ id: 'z', isClaude: false, isWorking: false }])).toEqual([])
     expect(idleClaudePaneIds([])).toEqual([])
   })

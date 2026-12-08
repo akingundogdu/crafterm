@@ -8,7 +8,7 @@ import type {
   ProjectNode,
   WorktreeNode
 } from '@views/types/types'
-import type { SavedNode, SavedTabNode, SavedTabPage } from '@repositories/state.types'
+import type { SavedLeaf, SavedNode, SavedTabNode, SavedTabPage } from '@repositories/state.types'
 import { uid } from '@views/lib/uid'
 
 // Folders, projects and worktrees all hold `children`; this narrows to any.
@@ -135,6 +135,22 @@ export function nextPageTitle(tab: TabNode): string {
 // terminal). A dormant page also has an empty live root, but keeps a dormantRoot.
 export function isEmptyPage(page: TabPage): boolean {
   return !page.unloaded && !page.dormantRoot && page.root.type === 'leaf' && page.root.paneId === ''
+}
+
+// The saved form of an empty page: the empty marker plus the Claude session it can
+// resume, if any.
+export function savedEmptyPage(page: TabPage): SavedLeaf {
+  const leaf: SavedLeaf = { type: 'leaf', empty: true }
+  if (page.resumeClaudeSessionId) leaf.claudeSessionId = page.resumeClaudeSessionId
+  if (page.resumeCwd) leaf.cwd = page.resumeCwd
+  return leaf
+}
+
+// Restore the resumable Claude session of an empty page from its saved layout.
+export function applySavedEmptyPage(page: TabPage, saved: SavedNode): void {
+  if (saved.type !== 'leaf' || !saved.empty) return
+  page.resumeClaudeSessionId = saved.claudeSessionId
+  page.resumeCwd = saved.cwd
 }
 
 // The pane to focus when the page is shown: the last focused one while it is still
@@ -274,12 +290,22 @@ export function findTabByClaudeSession(
   sessionId: string,
   paneHasSession: (paneId: string) => boolean
 ): TabNode | null {
+  return findPageByClaudeSession(tree, sessionId, paneHasSession)?.tab ?? null
+}
+
+// The tab AND the page that hold a Claude session, so resume can open that exact
+// page (it may be an unloaded page that is not the tab's active one).
+export function findPageByClaudeSession(
+  tree: SidebarNode[],
+  sessionId: string,
+  paneHasSession: (paneId: string) => boolean
+): { tab: TabNode; page: TabPage } | null {
   for (const tab of allTabs(tree)) {
     for (const page of tab.pages) {
       if (page.dormantRoot && (tab.status === 'archived' || page.unloaded)) {
-        if (savedLayoutHasSession(page.dormantRoot, sessionId)) return tab
+        if (savedLayoutHasSession(page.dormantRoot, sessionId)) return { tab, page }
       } else if (panesInLayout(page.root).some(paneHasSession)) {
-        return tab
+        return { tab, page }
       }
     }
   }

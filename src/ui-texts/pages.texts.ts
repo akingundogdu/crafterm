@@ -13,7 +13,8 @@ export const Pages = {
     title: 'Empty page',
     hint: 'Open a terminal on this page.',
     terminal: 'Terminal',
-    claude: 'Claude terminal'
+    claude: 'Claude terminal',
+    resumeClaude: 'Resume Claude session'
   },
   menu: {
     rename: 'Rename page',

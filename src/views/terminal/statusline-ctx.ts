@@ -22,7 +22,7 @@ export interface ClaudePaneRef {
 export interface CtxSummary {
   percent: number // highest context usage among the tab's Claude panes
   tone: CtxTone
-  dim: boolean // the tab is unloaded: the value is the last known one
+  dim: boolean // the tab is unloaded, or the reading is stale: the value is the last known one
   title: string // multi-line tooltip, one block per Claude pane
 }
 
@@ -30,6 +30,10 @@ const statuslineSnapshots = new Map<string, StatuslineSnapshot>()
 // Dormant pane ids already requested once. A dormant pane is not running Claude, so its
 // file does not change; asking again every tick would only repeat the same empty answer.
 const dormantRequested = new Set<string>()
+
+// A reading older than this is shown dimmed: Claude rewrites the statusline file while
+// the session is in use, so an old file usually means Claude was left or exited.
+export const CTX_STALE_MS = 30 * 60 * 1000
 
 export function ctxTone(percent: number): CtxTone {
   if (percent >= 80) return 'high'
@@ -61,11 +65,13 @@ export function paneCtxLines(pane: ClaudePaneRef, snap: StatuslineSnapshot | und
 }
 
 // Badge summary for a tab. Null when no Claude pane has a context reading. The badge
-// shows the highest reading; the tooltip lists every Claude pane of the tab.
+// shows the highest reading; the tooltip lists every Claude pane of the tab. With `now`,
+// a reading older than CTX_STALE_MS is dimmed like an unloaded tab's.
 export function tabCtxSummary(
   refs: ClaudePaneRef[],
   unloaded: boolean,
-  snapshots: ReadonlyMap<string, StatuslineSnapshot>
+  snapshots: ReadonlyMap<string, StatuslineSnapshot>,
+  now?: number
 ): CtxSummary | null {
   const readings = refs.flatMap((pane) => {
     const snap = snapshots.get(pane.stableId)
@@ -74,7 +80,8 @@ export function tabCtxSummary(
   if (!readings.length) return null
   const top = readings.reduce((best, cur) => (cur.percent > best.percent ? cur : best))
   const title = refs.map((pane) => paneCtxLines(pane, snapshots.get(pane.stableId)).join('\n')).join('\n\n')
-  return { percent: top.percent, tone: ctxTone(top.percent), dim: unloaded, title }
+  const stale = now !== undefined && now - top.snap.updatedAt > CTX_STALE_MS
+  return { percent: top.percent, tone: ctxTone(top.percent), dim: unloaded || stale, title }
 }
 
 // The " · N%" suffix for a Claude pane's detail sub-row, or '' when it has no reading.
@@ -105,7 +112,7 @@ export function claudeRefsOfTab(tab: TabNode): ClaudePaneRef[] {
 
 // Glue for the sidebar: the badge summary of one tab from the live map.
 export function tabCtxOf(tab: TabNode): CtxSummary | null {
-  return tabCtxSummary(claudeRefsOfTab(tab), isTabUnloaded(tab), statuslineSnapshots)
+  return tabCtxSummary(claudeRefsOfTab(tab), isTabUnloaded(tab), statuslineSnapshots, Date.now())
 }
 
 // Pulls the statusline file of every Claude pane once per poll tick. Loaded Claude panes

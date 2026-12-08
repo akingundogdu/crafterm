@@ -1,15 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import {
   firstPaneOf, panesInLayout, layoutContains, splitInLayout, movePaneInLayout, removePaneFromLayout,
-  isContainer, findById, findTab, allTabs, findTabByPane, findTabByClaudeSession, isDescendant,
+  isContainer, findById, findTab, allTabs, findTabByPane, findTabByClaudeSession, findPageByClaudeSession, isDescendant,
   depthOfFolder, projectOf, collectPinnedRoots, makeFolder, makeProject,
   togglePinOn, savedPinnedAt, stampLegacyPins,
   activePage, activeRoot, tabPaneIds, tabHasPane, pageOfPane, activatePageOfPane, isTabUnloaded,
-  dormantRoots, singlePage, defaultPageTitle, emptyLayout, savedTabPages, savedActivePageIndex,
+  dormantRoots, singlePage, defaultPageTitle, emptyLayout, savedEmptyPage, applySavedEmptyPage, savedTabPages, savedActivePageIndex,
   nextPageTitle, isEmptyPage, pageFocusPane
 } from '@views/tree/tree'
 import type { SavedTabNode } from '@repositories/state.types'
-import type { LayoutNode, Dir, TabNode, SidebarNode, WorktreeNode } from '@views/types/types'
+import type { LayoutNode, Dir, TabNode, TabPage, SidebarNode, WorktreeNode } from '@views/types/types'
 
 const leaf = (paneId: string): LayoutNode => ({ type: 'leaf', paneId })
 const split = (dir: Dir, ...children: LayoutNode[]): LayoutNode => ({ type: 'split', dir, sizes: children.map(() => 1 / children.length), children })
@@ -282,6 +282,18 @@ describe('tab pages', () => {
     expect(findTabByClaudeSession([t], 'sess-a', (id) => id === 'p2')?.id).toBe('t')
     expect(findTabByClaudeSession([t], 'none', () => false)).toBeNull()
   })
+
+  it('returns the page that holds a Claude session, not only the tab', () => {
+    const t = twoPages()
+    t.pages[1] = {
+      id: 'B', title: 'Page 2', root: emptyLayout(), unloaded: true,
+      dormantRoot: { type: 'leaf', claude: true, claudeSessionId: 'sess-b' }
+    }
+    expect(findPageByClaudeSession([t], 'sess-b', () => false)?.page.id).toBe('B')
+    const live = findPageByClaudeSession([t], 'sess-a', (id) => id === 'p2')
+    expect([live?.tab.id, live?.page.id]).toEqual(['t', t.pages[0].id])
+    expect(findPageByClaudeSession([t], 'none', () => false)).toBeNull()
+  })
 })
 
 describe('page titles, empty pages and focus', () => {
@@ -351,5 +363,28 @@ describe('saved tab pages', () => {
     expect(savedActivePageIndex(saved({ activePage: -1 }), 2)).toBe(0)
     expect(savedActivePageIndex(saved({ activePage: 0.5 }), 2)).toBe(0)
     expect(savedActivePageIndex(saved({}), 2)).toBe(0)
+  })
+})
+
+describe('empty page with a resumable Claude session', () => {
+  const emptyPage = (): TabPage => ({ id: 'E', title: 'Page 2', root: emptyLayout() })
+
+  it('saves the plain empty marker when nothing can be resumed', () => {
+    expect(savedEmptyPage(emptyPage())).toEqual({ type: 'leaf', empty: true })
+  })
+
+  it('round-trips the session id and directory through the saved leaf', () => {
+    const page = { ...emptyPage(), resumeClaudeSessionId: 'sess-1', resumeCwd: '/w' }
+    const saved = savedEmptyPage(page)
+    expect(saved).toEqual({ type: 'leaf', empty: true, claudeSessionId: 'sess-1', cwd: '/w' })
+    const restored = emptyPage()
+    applySavedEmptyPage(restored, saved)
+    expect([restored.resumeClaudeSessionId, restored.resumeCwd]).toEqual(['sess-1', '/w'])
+  })
+
+  it('reads nothing from a saved layout that is not an empty page', () => {
+    const page = emptyPage()
+    applySavedEmptyPage(page, { type: 'leaf', claude: true, claudeSessionId: 'sess-2' })
+    expect(page.resumeClaudeSessionId).toBeUndefined()
   })
 })

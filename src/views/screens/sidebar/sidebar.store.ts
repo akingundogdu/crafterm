@@ -342,12 +342,15 @@ export function splitPinnedByStatus(
   pinned: SidebarNode[],
   keep: (n: SidebarNode) => boolean
 ): PinnedStatusSplit {
-  const stamped: Record<TabWorkStatus, Stamped<TabNode>[]> = { test: [], review: [], progress: [] }
+  const stamped: Record<'test' | 'review' | 'progress', Stamped<TabNode>[]> = { test: [], review: [], progress: [] }
   const rest: Stamped<SidebarNode>[] = []
+  const isGrouped = (s: TabWorkStatus): s is keyof typeof stamped => Object.hasOwn(stamped, s)
   const pull = (n: SidebarNode, ancestorAt: number | undefined): SidebarNode | null => {
     if (n.kind === 'tab') {
+      // Only the three grouped statuses leave their place; any other status (the
+      // user-defined ones) keeps the tab where it is.
       const status = tabWorkStatus(n)
-      if (!status) return n
+      if (!status || !isGrouped(status)) return n
       stamped[status].push({ node: n, at: n.pinnedAt ?? ancestorAt ?? 0 })
       return null
     }

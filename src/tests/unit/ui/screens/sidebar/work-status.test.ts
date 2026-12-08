@@ -167,6 +167,12 @@ describe('splitPinnedByStatus', () => {
     expect(ids(kept.children)).toEqual(['b'])
   })
 
+  it('keeps a tab with any other status in place instead of throwing', () => {
+    const split = splitPinnedByStatus([tab('n', { pinned: true, marked: 'now' }), tab('c', { pinned: true, marked: 'custom-id' })], keepAll)
+    expect(ids(split.rest)).toEqual(['n', 'c'])
+    expect([...split.test, ...split.review, ...split.progress]).toEqual([])
+  })
+
   it('keeps an emptied pinned worktree in the Pinned group', () => {
     const wt = worktree('wt', [tab('a', { marked: 'review' })], true)
     const split = splitPinnedByStatus([wt], keepAll)
