@@ -6,7 +6,7 @@ import * as pty from 'node-pty'
 import { Channel } from '@services/channels'
 import { env as appEnv, ENV_NAMES } from '@configs/environment-variables'
 import { resolveShell } from '../shell-resolver/shell-resolver.service'
-import { claudeSessionMapDir, claudeWaitingDir } from '../paths/paths.service'
+import { claudeCtxDir, claudeSessionMapDir, claudeWaitingDir } from '../paths/paths.service'
 import type { TerminalManagerDeps } from './terminal.manager.types'
 
 // One real PTY (zsh) per terminal pane, keyed by an id we hand back to the renderer.
@@ -82,6 +82,8 @@ export function create(
   env[ENV_NAMES.SessionMapDir] = claudeSessionMapDir()
   // Point the waiting hook at the dir main watches for "Claude waits on the user".
   env[ENV_NAMES.WaitingDir] = claudeWaitingDir()
+  // Point the statusline bridge at the dir that holds each pane's Claude statusline JSON.
+  env[ENV_NAMES.CtxDir] = claudeCtxDir()
   // Route zsh through our ZDOTDIR shim so a preexec hook records the last
   // command for this pane (restored as pre-typed text). USER_ZDOTDIR points the
   // shim at the user's real rc dir so their config still loads.

@@ -21,7 +21,7 @@ function makeTab(title: string, paneIds: string[], titleLocked = false): TabNode
     paneIds.length === 1
       ? { type: 'leaf', paneId: paneIds[0] }
       : { type: 'split', dir: 'row', sizes: paneIds.map(() => 1), children: paneIds.map((id) => ({ type: 'leaf', paneId: id })) }
-  return { kind: 'tab', id: 't1', title, titleLocked, root } as unknown as TabNode
+  return { kind: 'tab', id: 't1', title, titleLocked, pages: [{ id: 'pg1', title: 'Page 1', root }], activePageId: 'pg1' } as unknown as TabNode
 }
 
 const pane = (id: string, title: string): Pane => ({ id, title }) as unknown as Pane

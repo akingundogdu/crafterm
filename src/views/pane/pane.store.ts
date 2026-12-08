@@ -1,7 +1,8 @@
 import type { ProjectCommand, ProjectNode, Application, BrowserPane } from '@views/types/types'
 import type { DropZoneName, PaneMenuEntry } from './pane.types'
-import { panes, paneActions, state } from '@views/state/spine'
-import { findTabByPane, panesInLayout } from '@views/tree/tree'
+import { panes, paneActions, state, settings } from '@views/state/spine'
+import { changeStatusChildren, resolveWorkStatuses } from '@views/work-status/work-status'
+import { findTabByPane, pageOfPane, panesInLayout } from '@views/tree/tree'
 import { findProjectById, findApp, flattenProjects } from '@views/catalog/catalog'
 import { terminalService, fsService, notebookService, appService, shellService } from '@services'
 import { sshConnectionRepo } from '@repositories'
@@ -120,12 +121,16 @@ export function buildPaneMenu(
       const tab = findTabByPane(state.tree, paneId)
       if (tab) {
         section('Status')
-        if (tab.markedStatus !== 'test') item('Mark as testing', () => paneActions.setTabWorkStatus(tab.id, 'test'))
-        if (tab.markedStatus !== 'review') item('Mark as review', () => paneActions.setTabWorkStatus(tab.id, 'review'))
-        if (tab.markedStatus !== 'progress') {
-          item('Mark as in progress', () => paneActions.setTabWorkStatus(tab.id, 'progress'))
-        }
-        if (tab.markedStatus) item('Clear status', () => paneActions.setTabWorkStatus(tab.id, null))
+        out.push({
+          kind: 'submenu',
+          label: 'Change status',
+          children: changeStatusChildren(
+            resolveWorkStatuses(settings.workStatuses),
+            tab.markedStatus,
+            (id) => paneActions.setTabWorkStatus(tab.id, id),
+            () => paneActions.setTabWorkStatus(tab.id, null)
+          )
+        })
       }
     }
   }
@@ -326,7 +331,8 @@ export function makeSaveDoc(source: string, absolute: boolean): (text: string) =
 export function docTargetTerminal(id: string): { id: string; cwd: string | null } | null {
   const tab = findTabByPane(state.tree, id)
   if (tab) {
-    const ids = panesInLayout(tab.root).filter((pid) => panes.has(pid))
+    const page = pageOfPane(tab, id)
+    const ids = page ? panesInLayout(page.root).filter((pid) => panes.has(pid)) : []
     const pick = ids.find((pid) => panes.get(pid)?.claude) ?? ids[0]
     if (pick) return { id: pick, cwd: panes.get(pick)?.cwd ?? null }
   }

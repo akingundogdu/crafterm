@@ -3,7 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { persistence, serializeLayout, recordCommand } from '@repositories/persistence.service'
 import { settings, state, notifications, commandHistory, docs, panes, poppedOut } from '@views/state/state'
 import { bookmarks, setBookmarks } from '@models/bookmark'
-import type { LayoutNode, Pane } from '@views/types/types'
+import type { LayoutNode, Pane, TabNode } from '@views/types/types'
+import type { SavedNode } from '@repositories/state.types'
 
 // persistence.service owns the renderer's serialize pipeline + debounced save.
 // We capture writes by mocking the generic bridge `send` that storeService.save
@@ -137,5 +138,152 @@ describe('recordCommand', () => {
     recordCommand('x'.repeat(501)) // too long -> ignored
     recordCommand('git status')
     expect(commandHistory).toEqual(['ls', 'git status'])
+  })
+})
+
+describe('pinned sidebar rows', () => {
+  it('saves pinnedAt on a pinned tab and omits it on an unpinned one', () => {
+    state.tree = [
+      {
+        kind: 'tab',
+        id: 't1',
+        title: 'a',
+        titleLocked: false,
+        color: null,
+        pinned: true,
+        pinnedAt: 123,
+        pages: [{ id: 'pg1', title: 'Page 1', root: { type: 'leaf', paneId: 'p1' } }],
+        activePageId: 'pg1'
+      },
+      {
+        kind: 'tab',
+        id: 't2',
+        title: 'b',
+        titleLocked: false,
+        color: null,
+        pinned: false,
+        pages: [{ id: 'pg2', title: 'Page 1', root: { type: 'leaf', paneId: 'p2' } }],
+        activePageId: 'pg2'
+      }
+    ]
+    persistence.flush()
+    const saved = saveState.mock.calls[0][1].tree
+    expect(saved[0].pinnedAt).toBe(123)
+    expect(saved[1]).not.toHaveProperty('pinnedAt')
+  })
+})
+
+describe('tab pages', () => {
+  const tabWith = (pages: TabNode['pages'], activePageId: string): TabNode => ({
+    kind: 'tab',
+    id: 't1',
+    title: 'a',
+    titleLocked: false,
+    color: null,
+    pinned: false,
+    pages,
+    activePageId
+  })
+  const splitDormant: SavedNode = {
+    type: 'split',
+    dir: 'row',
+    sizes: [1, 1],
+    children: [
+      { type: 'leaf', stableId: 's1' },
+      { type: 'leaf', stableId: 's2' }
+    ]
+  }
+
+  it('saves a single default page as a plain root, without a pages list', () => {
+    state.tree = [tabWith([{ id: 'pg1', title: 'Page 1', root: { type: 'leaf', paneId: 'p1' } }], 'pg1')]
+    persistence.flush()
+    const saved = saveState.mock.calls[0][1].tree[0]
+    expect(saved.root).toEqual({ type: 'leaf' })
+    expect(saved).not.toHaveProperty('pages')
+    expect(saved).not.toHaveProperty('activePage')
+  })
+
+  it('saves every page with its title, the first page as root, and the active index', () => {
+    state.tree = [
+      tabWith(
+        [
+          { id: 'pg1', title: 'Page 1', root: { type: 'leaf', paneId: 'p1' } },
+          { id: 'pg2', title: 'Build', root: { type: 'leaf', paneId: '' }, unloaded: true, dormantRoot: splitDormant }
+        ],
+        'pg2'
+      )
+    ]
+    persistence.flush()
+    const saved = saveState.mock.calls[0][1].tree[0]
+    expect(saved.root).toEqual({ type: 'leaf' })
+    expect(saved.pages).toEqual([
+      { title: 'Page 1', root: { type: 'leaf' } },
+      { title: 'Build', root: splitDormant }
+    ])
+    expect(saved.activePage).toBe(1)
+  })
+
+  it('saves an empty page as an empty leaf, so restore opens no terminal there', () => {
+    state.tree = [
+      tabWith(
+        [
+          { id: 'pg1', title: 'Page 1', root: { type: 'leaf', paneId: 'p1' } },
+          { id: 'pg2', title: 'Page 2', root: { type: 'leaf', paneId: '' } }
+        ],
+        'pg2'
+      )
+    ]
+    persistence.flush()
+    const saved = saveState.mock.calls[0][1].tree[0]
+    expect(saved.pages[1]).toEqual({ title: 'Page 2', root: { type: 'leaf', empty: true } })
+  })
+
+  it('keeps the Claude session an empty page can resume', () => {
+    state.tree = [
+      tabWith(
+        [
+          { id: 'pg1', title: 'Page 1', root: { type: 'leaf', paneId: 'p1' } },
+          {
+            id: 'pg2',
+            title: 'Page 2',
+            root: { type: 'leaf', paneId: '' },
+            resumeClaudeSessionId: 'sess-9',
+            resumeCwd: '/repo'
+          }
+        ],
+        'pg2'
+      )
+    ]
+    persistence.flush()
+    const saved = saveState.mock.calls[0][1].tree[0]
+    expect(saved.pages[1].root).toEqual({ type: 'leaf', empty: true, claudeSessionId: 'sess-9', cwd: '/repo' })
+  })
+
+  it('keeps a renamed single page by writing the pages list', () => {
+    state.tree = [tabWith([{ id: 'pg1', title: 'Main', root: { type: 'leaf', paneId: 'p1' } }], 'pg1')]
+    persistence.flush()
+    const saved = saveState.mock.calls[0][1].tree[0]
+    expect(saved.pages).toEqual([{ title: 'Main', root: { type: 'leaf' } }])
+    expect(saved.activePage).toBe(0)
+  })
+
+  it('saves an archived tab with every page dormant layout', () => {
+    state.tree = [
+      {
+        ...tabWith(
+          [
+            { id: 'pg1', title: 'Page 1', root: { type: 'leaf', paneId: '' }, dormantRoot: splitDormant },
+            { id: 'pg2', title: 'Page 2', root: { type: 'leaf', paneId: '' }, dormantRoot: { type: 'leaf', stableId: 's3' } }
+          ],
+          'pg1'
+        ),
+        status: 'archived'
+      }
+    ]
+    persistence.flush()
+    const saved = saveState.mock.calls[0][1].tree[0]
+    expect(saved.status).toBe('archived')
+    expect(saved.root).toEqual(splitDormant)
+    expect(saved.pages.map((p: { root: SavedNode }) => p.root)).toEqual([splitDormant, { type: 'leaf', stableId: 's3' }])
   })
 })

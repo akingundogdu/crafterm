@@ -1,5 +1,6 @@
-import type { LayoutNode, SidebarNode, DiffPane, CodePane, TabWorkStatus } from '@views/types/types'
-import type { SavedNode, SavedSidebarNode } from '@repositories/state.types'
+import type { LayoutNode, SidebarNode, DiffPane, CodePane, TabNode, TabPage, TabWorkStatus } from '@views/types/types'
+import type { SavedNode, SavedSidebarNode, SavedTabNode } from '@repositories/state.types'
+import { refreshStatuslineCtx } from '@views/terminal/statusline-ctx'
 import {
   state,
   panes,
@@ -16,9 +17,32 @@ import {
   settings
 } from '@views/state/state'
 import { persistence } from '@repositories/persistence.service'
+import { applyWorkStatusStyles } from '@views/work-status/work-status'
 import { loadSettings, migrateLegacyState, seedActionMenu } from '@repositories/settings.service'
 import { actionMenuRepo } from '@repositories'
-import { firstPaneOf, findById, allTabs, layoutContains } from '@views/tree/tree'
+import {
+  firstPaneOf,
+  findById,
+  allTabs,
+  savedPinnedAt,
+  stampLegacyPins,
+  activePage,
+  applySavedEmptyPage,
+  emptyLayout,
+  findTab,
+  panesInLayout,
+  newTabPage,
+  savedActivePageIndex,
+  savedTabPages,
+  singlePage,
+  tabHasPane
+} from '@views/tree/tree'
+import {
+  shouldLoadAtStartup,
+  savedLayoutHasPopout,
+  tabIsPinnedInTree
+} from '@views/lazy-load/lazy-load'
+import { tabWorkStatus } from '@views/screens/sidebar/sidebar.store'
 import { flattenProjects } from '@views/catalog/catalog'
 import {
   createPane,
@@ -43,6 +67,8 @@ import { mirrorPopoutSize } from '@views/terminal/popout-geometry'
 import { initNotifications, renderNotifications, toggleNotifPanel } from '../screens/notifications/notifications.shell'
 import { sectionEnd, sectionStart } from '@services/profiler/profiler.counters'
 import { mountStatusBar } from '@views/components/status-bar/status-bar'
+import { mountPageStrip } from '@views/screens/content/components/page-strip'
+import { refreshPageStrip } from '@views/screens/content/components/page-strip.store'
 import { mountSidebarFooters } from '../screens/sidebar/components/sidebar-footers'
 import { initAccounts } from '../screens/accounts/accounts.shell'
 import { openTrackModal } from '../screens/time/components/track-modal.open'
@@ -116,6 +142,7 @@ import {
   splitPane,
   movePaneByDrop,
   closePane,
+  discardOrphanPanes,
   confirmAndClosePane,
   popOutPane,
   openPopoutWindow,
@@ -134,7 +161,10 @@ import {
   openMarkdownInGroup,
   openCodeEditor,
   contextFolderId,
-  setTabWorkStatus
+  setTabWorkStatus,
+  addEmptyPageToActiveTab,
+  selectPageByOffset,
+  selectPageByIndex
 } from '@views/commands/commands'
 import type { PopoutBounds } from '@services/pty/pty.types'
 
@@ -156,8 +186,9 @@ export function revealAppShell(): void {
 // New terminals: if the selected container (project or folder) has a command
 // defined, open a terminal there and run it (project command runs in the
 // project's path). Otherwise fall back to the project picker (when configured),
-// else a plain blank terminal.
-export function newTerminal(parentFolderId: string | null): void {
+// else a plain blank terminal. Resolves to the created tab, or to null when the
+// project picker opened instead (the picker creates its tab later).
+export async function newTerminal(parentFolderId: string | null): Promise<{ tab: TabNode; paneId: string } | null> {
   const container = parentFolderId ? (findById(state.tree, parentFolderId)?.node ?? null) : null
   let cmd: string | undefined
   let path: string | undefined
@@ -174,20 +205,40 @@ export function newTerminal(parentFolderId: string | null): void {
   }
   if (cmd || path) {
     // createTab pulls the container's command/startup and runs it in `path`.
-    void newTab(parentFolderId, path)
-    return
+    return newTab(parentFolderId, path)
   }
   const hasProjects = flattenProjects(state.tree).length > 0
-  if (hasProjects && settings.askProjectOnNew) showProjectPicker(parentFolderId)
-  else void newTab(parentFolderId)
+  if (hasProjects && settings.askProjectOnNew) {
+    showProjectPicker(parentFolderId)
+    return null
+  }
+  return newTab(parentFolderId)
+}
+
+// The "+" on a work-status section header (showStatusAddMenu): the same terminal as Cmd+T
+// (Claude: Cmd+Shift+T) in the selected group, handed the section's work status.
+async function addTabWithStatus(statusId: string, claude: boolean): Promise<void> {
+  const created = claude ? await newClaudeTab(contextFolderId()) : await newTerminal(contextFolderId())
+  if (created) setTabWorkStatus(created.tab.id, statusId)
 }
 
 // ---- Wire render hooks + pane action dispatch ----
 export function wireHooks(): void {
-  hooks.renderSidebar = renderSidebar
-  hooks.updateStatuses = updateStatuses
+  // The page strip follows the active tab, its pages and their Claude state, so it
+  // refreshes after each of these renders (a no-op when nothing it shows changed).
+  hooks.renderSidebar = () => {
+    renderSidebar()
+    refreshPageStrip()
+  }
+  hooks.updateStatuses = () => {
+    updateStatuses()
+    refreshPageStrip()
+  }
   hooks.updateActive = updateActiveTab
-  hooks.renderContent = renderContent
+  hooks.renderContent = () => {
+    renderContent()
+    refreshPageStrip()
+  }
   hooks.updatePaneHighlight = () => {
     updatePaneHighlight()
     acknowledgeActivePane() // switching to a waiting pane stops its flash
@@ -227,7 +278,9 @@ export function wirePaneActions(): void {
   paneActions.markTaskReview = (paneId) => markPaneTaskReview(paneId)
   paneActions.markTaskTest = (paneId) => markPaneTaskTest(paneId)
   paneActions.setTabWorkStatus = (tabId, status) => setTabWorkStatus(tabId, status)
-  paneActions.reactivateTab = (tabId) => void reactivateTab(tabId)
+  paneActions.reactivateTab = (tabId) => void loadDormantTab(tabId, { select: true })
+  paneActions.loadPage = (tabId, pageId) => void loadDormantPage(tabId, pageId, { select: true })
+  paneActions.addTabWithStatus = (statusId, claude) => void addTabWithStatus(statusId, claude)
 }
 
 // ---- PTY stream wiring ----
@@ -298,7 +351,7 @@ export function wirePtyStream(): void {
 // accounts module (initAccounts), called once the footer markup exists.
 export function wireFooterButtons(): void {
   mountSidebarFooters(document.getElementById('sidebar')!, {
-    onNewTerminal: () => newTerminal(null),
+    onNewTerminal: () => void newTerminal(null),
     onNewClaude: () => void newClaudeTab(),
     onNewFolder: () => void newFolder(),
     onNewProject: () => void createProject(),
@@ -350,7 +403,10 @@ function zoomFontReset(): void {
 
 // Editable shortcut actions (id -> handler); combos live in keybindings.ts.
 const KEY_HANDLERS: Record<string, () => void> = {
-  'new-terminal': () => newTerminal(contextFolderId()),
+  'new-terminal': () => void newTerminal(contextFolderId()),
+  'new-page': () => addEmptyPageToActiveTab(),
+  'next-page': () => selectPageByOffset(1),
+  'prev-page': () => selectPageByOffset(-1),
   'new-claude': () => void newClaudeTabInContext(),
   'open-project': () =>
     isNotebookMode() ? void showAllMarkdown() : showProjectPicker(contextFolderId()),
@@ -458,6 +514,8 @@ export function installGlobalKeydown(): void {
       else if (!e.altKey && e.key === '1') setSidebarMode('terminal')
       else if (!e.altKey && e.key === '2') setSidebarMode('notebook')
       else if (!e.altKey && e.key === '3') setSidebarMode('database')
+      // option+cmd+1..9: the Nth page of the active tab.
+      else if (e.altKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) selectPageByIndex(Number(e.code.slice(5)) - 1)
       else {
         // editable shortcuts (Settings → Shortcuts)
         const combo = comboFromEvent(e)
@@ -481,6 +539,7 @@ export function startPolling(): void {
   }, 4000)
   window.setInterval(() => {
     panes.forEach((p) => void refreshClaudeStatus(p))
+    void refreshStatuslineCtx()
   }, 3000)
 }
 
@@ -512,6 +571,7 @@ export function wireServiceWatchers(): void {
 // opens their windows once the rebuilt tree is in place (openRestoredPopouts).
 async function buildLayout(n: SavedNode, popouts: string[]): Promise<LayoutNode> {
   if (n.type === 'leaf') {
+    if (n.empty) return emptyLayout()
     if (n.sqlPane) {
       const sqlId = createSqlPane({
         connId: n.sqlPane.connId,
@@ -593,25 +653,96 @@ async function buildLayout(n: SavedNode, popouts: string[]): Promise<LayoutNode>
   return { type: 'split', dir: n.dir, sizes, children }
 }
 
-// Reactivate an archived session: rebuild its dormant layout (re-spawns panes +
-// PTYs, resumes Claude) and clear the archived status, making it the active tab.
-async function reactivateTab(tabId: string): Promise<void> {
+// Pages whose saved layout is being rebuilt right now. A second load of the same page
+// (a double click) waits for the first one instead of spawning its terminals twice.
+const loadingPageIds = new Set<string>()
+
+// Load a dormant tab's active page. See loadDormantPage.
+async function loadDormantTab(tabId: string, opts: { select: boolean }): Promise<void> {
+  const found = findById(state.tree, tabId)
+  if (!found || found.node.kind !== 'tab') return
+  await loadDormantPage(tabId, activePage(found.node).id, opts)
+}
+
+// Load one dormant page (of an archived tab, or unloaded at startup or by "Unload
+// terminal"): rebuild its saved layout (re-spawns panes + PTYs, resumes Claude) and
+// clear its dormant state. The tab's other pages stay as they are; reactivating an
+// archived tab leaves them unloaded. `select` also makes the tab and the page active.
+// The startup pass loads without selecting, so the app still opens with nothing selected.
+async function loadDormantPage(tabId: string, pageId: string, opts: { select: boolean }): Promise<void> {
   const found = findById(state.tree, tabId)
   if (!found || found.node.kind !== 'tab') return
   const tab = found.node
-  if (tab.status !== 'archived' || !tab.dormantRoot) return
+  const page = tab.pages.find((p) => p.id === pageId)
+  const saved = page?.dormantRoot
+  if (!page || !saved || (tab.status !== 'archived' && !page.unloaded) || loadingPageIds.has(page.id)) return
+  loadingPageIds.add(page.id)
   const popouts: string[] = []
-  const root = await buildLayout(tab.dormantRoot, popouts)
-  tab.root = root
-  tab.dormantRoot = undefined
-  tab.status = 'idle'
-  state.activeTabId = tab.id
-  state.activePaneId = firstPaneOf(root)
+  let root: LayoutNode
+  const wasArchived = tab.status === 'archived'
+  try {
+    root = await buildLayout(saved, popouts)
+  } finally {
+    loadingPageIds.delete(page.id)
+  }
+  // The tab may have been archived, unloaded or closed, or the page closed, while the
+  // layout was rebuilt: then the new panes have no home and are closed again.
+  const stillDormant = page.dormantRoot === saved && (tab.status === 'archived') === wasArchived
+  if (!findTab(state.tree, tab.id) || !tab.pages.includes(page) || !stillDormant || (!wasArchived && !page.unloaded)) {
+    discardOrphanPanes(panesInLayout(root))
+    return
+  }
+  applySavedEmptyPage(page, saved)
+  // A reactivated archived tab comes back idle with its other pages unloaded; a loaded
+  // unloaded page leaves the tab without a status of its own, like any live tab (its
+  // status is derived from its panes when saved).
+  if (tab.status === 'archived') {
+    tab.status = 'idle'
+    for (const other of tab.pages) if (other !== page) other.unloaded = true
+  } else {
+    tab.status = undefined
+  }
+  page.root = root
+  page.dormantRoot = undefined
+  page.unloaded = false
+  if (opts.select) {
+    tab.activePageId = page.id
+    state.activeTabId = tab.id
+    state.selectedNodeId = tab.id
+    state.activePaneId = firstPaneOf(root)
+    renderContent()
+  }
   renderSidebar()
-  renderContent()
   openRestoredPopouts(popouts)
-  if (state.activePaneId) panes.get(state.activePaneId)?.term.focus()
+  if (opts.select && state.activePaneId) panes.get(state.activePaneId)?.term.focus()
   persistence.save()
+}
+
+// Startup pass of lazy terminal loading: loads the active page of each tab that the
+// startup rule keeps (the other pages load when opened). Runs after the tree, the
+// settings and the daily plan are in place, so the work status of each tab resolves.
+// Selects nothing.
+async function loadStartupTabs(): Promise<void> {
+  const rule = settings.lazyLoad
+  if (!rule.enabled) return
+  for (const tab of allTabs(state.tree)) {
+    const page = activePage(tab)
+    if (!page.unloaded || !page.dormantRoot) continue
+    const load = shouldLoadAtStartup(
+      {
+        hasPopout: savedLayoutHasPopout(page.dormantRoot),
+        pinned: tabIsPinnedInTree(state.tree, tab.id),
+        status: tabWorkStatus(tab)
+      },
+      rule
+    )
+    if (!load) continue
+    try {
+      await loadDormantTab(tab.id, { select: false })
+    } catch (err) {
+      console.error('[crafterm] lazy load failed:', err)
+    }
+  }
 }
 
 // Open the pop-out windows of the panes just restored as popped out. A pane that
@@ -619,7 +750,7 @@ async function reactivateTab(tabId: string): Promise<void> {
 function openRestoredPopouts(popouts: string[]): void {
   const tabs = allTabs(state.tree)
   for (const id of popouts) {
-    if (tabs.some((t) => layoutContains(t.root, id))) openPopoutWindow(id)
+    if (tabs.some((t) => tabHasPane(t, id))) openPopoutWindow(id)
     else poppedOut.delete(id)
   }
 }
@@ -636,8 +767,38 @@ function savedPopoutBounds(v: unknown): PopoutBounds | undefined {
 }
 
 // Guard a persisted hand-set work status: anything but a known value drops it.
+// Any saved id is kept. An id that is no longer configured is ignored when the
+// status is read (tabWorkStatus), so the saved value itself is never rewritten here.
 function savedMarkedStatus(v: unknown): TabWorkStatus | undefined {
-  return v === 'review' || v === 'test' || v === 'progress' ? v : undefined
+  return typeof v === 'string' && v ? v : undefined
+}
+
+// Rebuild a saved tab's pages. Archived sessions restore as dormant records — no
+// panes/PTYs spawned (decision: archived nodes don't open on restore); each page's
+// layout is kept in its dormantRoot so the session can be reactivated on demand.
+// Lazy terminal loading: a page that holds no pop-out starts unloaded with its layout
+// kept as dormantRoot; the startup pass (loadStartupTabs) loads the active page of the
+// tabs the rule keeps. Every other page is built live.
+async function restorePages(
+  n: SavedTabNode,
+  archived: boolean,
+  popouts: string[]
+): Promise<Pick<TabNode, 'pages' | 'activePageId'>> {
+  const pages: TabPage[] = []
+  for (const saved of savedTabPages(n)) {
+    const page = newTabPage(emptyLayout(), saved.title)
+    if (archived) {
+      page.dormantRoot = saved.root
+    } else if (settings.lazyLoad.enabled && !savedLayoutHasPopout(saved.root)) {
+      page.dormantRoot = saved.root
+      page.unloaded = true
+    } else {
+      page.root = await buildLayout(saved.root, popouts)
+      applySavedEmptyPage(page, saved.root)
+    }
+    pages.push(page)
+  }
+  return { pages, activePageId: pages[savedActivePageIndex(n, pages.length)].id }
 }
 
 async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promise<SidebarNode[]> {
@@ -647,24 +808,7 @@ async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promi
       // Archived sessions restore as dormant records — no panes/PTYs spawned
       // (decision: archived nodes don't open on restore). The preserved layout is
       // kept in dormantRoot so the session can be reactivated on demand.
-      if (n.status === 'archived') {
-        out.push({
-          kind: 'tab',
-          id: uid('t'),
-          title: n.title || 'zsh',
-          titleLocked: !!n.titleLocked,
-          color: n.color ?? null,
-          pinned: !!n.pinned,
-          root: { type: 'leaf', paneId: '' },
-          status: 'archived',
-          dormantRoot: n.root,
-          detailsOpen: !!n.detailsOpen,
-          archivedByWorktree: !!n.archivedByWorktree,
-          markedStatus: savedMarkedStatus(n.markedStatus)
-        })
-        continue
-      }
-      const root = await buildLayout(n.root, popouts)
+      const archived = n.status === 'archived'
       out.push({
         kind: 'tab',
         id: uid('t'),
@@ -672,8 +816,11 @@ async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promi
         titleLocked: !!n.titleLocked,
         color: n.color ?? null,
         pinned: !!n.pinned,
-        root,
+        pinnedAt: savedPinnedAt(n.pinnedAt),
+        ...(await restorePages(n, archived, popouts)),
+        ...(archived ? { status: 'archived' as const } : {}),
         detailsOpen: !!n.detailsOpen,
+        ...(archived && n.archivedByWorktree ? { archivedByWorktree: true } : {}),
         markedStatus: savedMarkedStatus(n.markedStatus)
       })
     } else if (n.kind === 'project') {
@@ -687,6 +834,7 @@ async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promi
         color: n.color ?? null,
         collapsed: !!n.collapsed,
         pinned: !!n.pinned,
+        pinnedAt: savedPinnedAt(n.pinnedAt),
         children,
         path: n.path,
         command: n.command,
@@ -724,6 +872,7 @@ async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promi
         color: n.color ?? null,
         collapsed: !!n.collapsed,
         pinned: !!n.pinned,
+        pinnedAt: savedPinnedAt(n.pinnedAt),
         children,
         group: n.group,
         branch,
@@ -744,6 +893,7 @@ async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promi
         color: n.color ?? null,
         collapsed: !!n.collapsed,
         pinned: !!n.pinned,
+        pinnedAt: savedPinnedAt(n.pinnedAt),
         children,
         group: n.group,
         feature: n.feature,
@@ -766,6 +916,7 @@ export async function init(): Promise<void> {
 
   const saved = await storeService.load()
   if (saved) loadSettings(saved)
+  applyWorkStatusStyles(settings.workStatuses)
   if (!actionMenuRepo.getAll().length) settings.actionMenu = seedActionMenu()
 
   applyBgColor()
@@ -783,6 +934,7 @@ export async function init(): Promise<void> {
     onToggleSidebar: toggleSidebar,
     onToggleNotif: toggleNotifPanel
   })
+  mountPageStrip(document.getElementById('content-col')!, document.getElementById('content')!)
   initNotifications()
   applyTabDisplay()
   wireSidebarResizer(() => persistence.save())
@@ -792,7 +944,7 @@ export async function init(): Promise<void> {
   const popouts: string[] = []
   try {
     if (saved?.tree?.length) {
-      state.tree = await buildSidebar(saved.tree, popouts)
+      state.tree = stampLegacyPins(await buildSidebar(saved.tree, popouts))
     } else if (saved?.tabs?.length) {
       // migrate legacy flat tab list
       for (const t of saved.tabs) {
@@ -804,7 +956,7 @@ export async function init(): Promise<void> {
           titleLocked: !!t.titleLocked,
           color: null,
           pinned: false,
-          root
+          ...singlePage(root)
         })
       }
     }
@@ -816,6 +968,7 @@ export async function init(): Promise<void> {
   // Must run AFTER the sidebar is rebuilt so existing ProjectNodes are picked up
   // by path-based dedup.
   if (saved) migrateLegacyState(saved)
+  await loadStartupTabs()
 
   // Start with nothing selected: the restored terminals stay in the sidebar and the
   // content area shows its empty state (New Terminal / New Worktree / Open Project)

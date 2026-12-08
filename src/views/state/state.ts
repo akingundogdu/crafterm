@@ -1,8 +1,10 @@
 import type { ITheme } from '@xterm/xterm'
-import type { Pane, BrowserPane, DocPane, SqlPane, DiffPane, FilePane, CodePane, SidebarNode, FolderNode, ProjectNode, Application, Feature, Font, SidebarPrefs, SshConnection, PaletteCommand, AppNotification, Reminder, ReminderDefaults, TimeEntry, DbNode, ActionMenuItem, Bookmark, DailyPlanData, DailyPlanTask, DailyPlanTag, MeetingNote, AccountEntry, WorktreeScripts, TabWorkStatus } from '@views/types/types'
+import type { Pane, BrowserPane, DocPane, SqlPane, DiffPane, FilePane, CodePane, SidebarNode, FolderNode, ProjectNode, Application, Feature, Font, SidebarPrefs, SshConnection, PaletteCommand, AppNotification, Reminder, ReminderDefaults, TimeEntry, DbNode, ActionMenuItem, Bookmark, DailyPlanData, DailyPlanTask, DailyPlanTag, MeetingNote, AccountEntry, WorktreeScripts, TabWorkStatus, WorkStatus } from '@views/types/types'
 import { themes, defaultThemeName, withSelection, SELECTION_BACKGROUND, SELECTION_FOREGROUND } from '@views/themes/themes'
 import { PALETTE_SEED } from '@views/palette-seed/palette-seed'
+import { DEFAULT_SESSION_COMMAND } from '@views/session-command/session-command'
 import { allTabs } from '@views/tree/tree'
+import { DEFAULT_WORK_STATUSES } from '@views/work-status/work-status'
 import { notificationRepo } from '@repositories/notification.repository'
 // Phase 1: gea mirror-store for the shell fields. Imported for its runtime
 // reload() at the render chokepoints below; the cross-tree cycle is runtime-only
@@ -137,6 +139,13 @@ export const settings = {
     // Per-strip tab order (button ids). Empty -> natural TAB_META order.
     order: { left: [] as string[], right: [] as string[] }
   },
+  // Sidebar work statuses (Settings -> Sidebar). Order = section order.
+  workStatuses: DEFAULT_WORK_STATUSES.map((s) => ({ ...s })) as WorkStatus[],
+  // Lazy terminal loading (Settings -> Sidebar): when enabled, only the tabs matching
+  // loadAtStartup load their terminals at startup; the rest wait for a click.
+  lazyLoad: { enabled: true, loadAtStartup: [] as string[] },
+  // Command sent to every idle Claude session from the sidebar ⋯ menu.
+  sessionCommand: { ...DEFAULT_SESSION_COMMAND },
   bindings: {} as Record<string, string>, // keybinding overrides (action id -> combo)
   sidebar: {
     size: 230,
@@ -145,7 +154,8 @@ export const settings = {
     collapsed: false,
     details: { status: true, git: true, panes: true, paneList: false },
     groupByRecency: false,
-    newTree: true
+    newTree: true,
+    collapsedStatuses: [] as string[]
   } as SidebarPrefs
 }
 
@@ -271,7 +281,12 @@ export const paneActions = {
   setTabWorkStatus: (_tabId: string, _status: TabWorkStatus | null) => {},
   // Reactivate an archived session: rebuild its dormant layout (panes + PTYs) and
   // clear the archived status. Wired in main.ts (needs buildLayout).
-  reactivateTab: (_tabId: string) => {}
+  reactivateTab: (_tabId: string) => {},
+  // Load one dormant page of a tab and show it. Wired in main.store.ts (needs buildLayout).
+  loadPage: (_tabId: string, _pageId: string) => {},
+  // "+" on a work-status section header: a terminal (or Claude terminal) in the selected
+  // group, given that status. Wired in main.store.ts.
+  addTabWithStatus: (_statusId: string, _claude: boolean) => {}
 }
 
 let sbPending = false

@@ -1,15 +1,17 @@
 import { Store } from '@geajs/core'
-import type { DailyPlanTag, DailyPlanTask, ProjectNode } from '@views/types/types'
-import { state } from '@views/state/spine'
+import type { DailyPlanTag, DailyPlanTask, ProjectNode, WorkStatus } from '@views/types/types'
+import { state, settings } from '@views/state/spine'
 import { uid } from '@views/lib/uid'
 import { dailyTaskRepo, dailyTagRepo } from '@repositories'
 import { projectTree, findProjectById } from '@views/catalog/catalog'
 import { todayKey, nextOrder, sanitizeSlug } from '@views/screens/daily-plan/daily-plan.store'
 import { openTaskInTerminal } from '@views/screens/daily-plan/daily-plan.entry'
 import { promptConfirm } from '@views/components/dialog/confirm'
-import { newTab } from '@views/commands/commands'
+import { newTab, setTabWorkStatus } from '@views/commands/commands'
 import { showSpotlight } from '@views/screens/spotlight/spotlight'
+import { findWorkStatus, resolveWorkStatuses } from '@views/work-status/work-status'
 import { gitService } from '@services'
+import { effortsForModel, resolveEffort, type ClaudeEffort, type ClaudeModel } from '@views/lib/claude-launch'
 import attachmentsStore, { withAttachmentPaths } from './composer-attachments.store'
 import type { ComposerMode, SlashItem } from './agent-composer.types'
 
@@ -60,13 +62,31 @@ export function slashQueryAt(text: string, caret: number): { query: string; star
   return { query: match[1], start: before.length - match[1].length - 1 }
 }
 
+// The PianoPal PM entries. The ids double as the words typed after the "/".
+export const PM_CREATE_ITEM = 'create-pm-ticket'
+export const PM_KEY_ITEM = 'pm-ticket'
+export const PM_CREATE_DETAIL = 'Open a PianoPal PM ticket before starting'
+export const PM_KEY_DETAIL = 'Start from a PianoPal PM ticket'
+
+// What the "/" menu marks as already on: the picked work status and the PM toggles.
+export interface SlashPicks {
+  statusId?: string | null
+  isCreatePmTicket?: boolean
+  isPmTicketMode?: boolean
+}
+
 // Entries matching the query (contains, case-insensitive), best match first: an
 // exact name beats a prefix, a prefix beats a mid-word hit. So "/backend" puts the
 // backend project at the top, ready for Enter, while "/bac" still lists it. The
 // same holds for labels — "/urgent" surfaces the urgent label ready for Enter.
 // `selectedLabelIds` marks the labels already on the ticket, so picking one reads
-// as a toggle rather than a blind add.
-export function slashItemsFor(query: string, selectedLabelIds: string[] = []): SlashItem[] {
+// as a toggle rather than a blind add. `picks` does the same for the work status and
+// the PM toggles.
+export function slashItemsFor(
+  query: string,
+  selectedLabelIds: string[] = [],
+  picks: SlashPicks = {}
+): SlashItem[] {
   const projects: SlashItem[] = projectTree(state.tree)
     .map((entry) => entry.p)
     .filter((p) => p.path)
@@ -84,6 +104,26 @@ export function slashItemsFor(query: string, selectedLabelIds: string[] = []): S
     }
   })
 
+  const statuses: SlashItem[] = resolveWorkStatuses(settings.workStatuses).map((status) => ({
+    id: `status:${status.id}`,
+    kind: 'status' as const,
+    label: status.title,
+    detail: `Mark the new terminal as ${status.title}`,
+    statusId: status.id,
+    isOn: picks.statusId === status.id
+  }))
+
+  const pm: SlashItem[] = [
+    {
+      id: PM_CREATE_ITEM,
+      kind: 'create-pm-ticket',
+      label: PM_CREATE_ITEM,
+      detail: PM_CREATE_DETAIL,
+      isOn: !!picks.isCreatePmTicket
+    },
+    { id: PM_KEY_ITEM, kind: 'pm-ticket', label: PM_KEY_ITEM, detail: PM_KEY_DETAIL, isOn: !!picks.isPmTicketMode }
+  ]
+
   const q = query.trim().toLowerCase()
   const rank = (label: string): number => {
     const l = label.toLowerCase()
@@ -91,7 +131,7 @@ export function slashItemsFor(query: string, selectedLabelIds: string[] = []): S
     if (l.startsWith(q)) return 1
     return 2
   }
-  return [...SLASH_COMMANDS, ...projects, ...labels]
+  return [...SLASH_COMMANDS, ...projects, ...labels, ...statuses, ...pm]
     .filter((item) => !q || item.label.toLowerCase().includes(q))
     .sort((a, b) => rank(a.label) - rank(b.label))
 }
@@ -100,6 +140,29 @@ export function slashItemsFor(query: string, selectedLabelIds: string[] = []): S
 export function textWithoutSlash(text: string, start: number, caret: number): { text: string; caret: number } {
   return { text: text.slice(0, start) + text.slice(caret), caret: start }
 }
+export interface PmPreambleInput {
+  createTicket: boolean
+  ticketKey: string
+  projectName: string
+  projectPath: string
+}
+
+// The instruction block that starts the prompt Claude receives when a PianoPal PM
+// ticket is involved. Crafterm calls no API and reads no key: this text only asks the
+// Claude session to use its own pianopal-pm tools. An existing ticket key wins over
+// the create request, so a ticket is never duplicated. A whitespace-only key counts
+// as no key. Returns '' when neither applies.
+export function buildPmPreamble({ createTicket, ticketKey, projectName, projectPath }: PmPreambleInput): string {
+  const key = ticketKey.trim()
+  if (key) {
+    return `This work comes from PianoPal PM ticket ${key}. Before you start, read it with the pianopal-pm tools (pm_list_projects, then find it with pm_list_tasks or pm_get_task) and use its title, description and checklist as the requirements, together with the request below.`
+  }
+  if (createTicket) {
+    return `Before you start: create a ticket for this work on the PianoPal PM board with the pianopal-pm tools. Call pm_list_projects and use the PM project that matches the Crafterm project "${projectName}" (${projectPath}); if no project clearly matches, ask me which one before creating anything. Write the ticket title and description from the request below. Send an idempotencyKey. Reply with the new ticket key, then start the work.`
+  }
+  return ''
+}
+
 export const PLAN_LABEL = 'Plan'
 export const BUILD_LABEL = 'Build'
 
@@ -221,6 +284,15 @@ export function seedMetaInto(titleInput: HTMLInputElement, branchInput: HTMLInpu
   branchInput.value = branchDraft
 }
 
+// The PM ticket key is a draft like the title: kept outside the reactive store so a
+// keystroke does not re-render the composer. Only the filled/empty flip is written to
+// the store (hasPmTicketKey), which the create chip reads.
+let pmKeyDraft = ''
+
+export function getPmTicketKeyDraft(): string {
+  return pmKeyDraft
+}
+
 async function showMessage(title: string, message: string): Promise<void> {
   await promptConfirm({ title, message, confirmText: 'OK' })
 }
@@ -231,6 +303,20 @@ class AgentComposerStore extends Store {
   baseBranch: string = DEFAULT_BASE
   mode: ComposerMode = 'local'
   isPlanMode = false
+  // The model and effort the new Claude session starts with (null = Claude's default).
+  // Like Build/Plan they last for the app session and are not saved to disk.
+  model: ClaudeModel | null = null
+  effort: ClaudeEffort | null = null
+  // Prefix the prompt with "ultrathink " (off in the composer).
+  isUltrathink = false
+  // The work status the new terminal gets (a configured WorkStatus id), or null.
+  statusId: string | null = null
+  // "/create-pm-ticket": ask the Claude session to file a PianoPal PM ticket first.
+  isCreatePmTicket = false
+  // "/pm-ticket": shows the PM ticket key input. hasPmTicketKey mirrors whether that
+  // input holds a non-blank key (the draft itself is not reactive).
+  isPmTicketMode = false
+  hasPmTicketKey = false
   isBusy = false
   // The Daily Plan tags the filed ticket carries. `labels` is a snapshot of the tag
   // repo (which is not a reactive source) re-read on every refresh, so the dropdown
@@ -262,13 +348,21 @@ class AgentComposerStore extends Store {
   // keystroke.
   syncSlash(text: string, caret: number): void {
     const q = slashQueryAt(text, caret)
-    const items = q ? slashItemsFor(q.query, this.labelIds) : []
+    const items = q ? slashItemsFor(q.query, this.labelIds, this.slashPicks()) : []
     const same =
       items.length === this.slashItems.length &&
       items.every((item, i) => item.id === this.slashItems[i].id && item.isOn === this.slashItems[i].isOn)
     if (same) return
     this.slashItems = items
     this.slashIndex = 0
+  }
+
+  private slashPicks(): SlashPicks {
+    return {
+      statusId: this.statusId,
+      isCreatePmTicket: this.isCreatePmTicket,
+      isPmTicketMode: this.isPmTicketMode
+    }
   }
 
   closeSlash(): void {
@@ -282,14 +376,18 @@ class AgentComposerStore extends Store {
     this.slashIndex = (this.slashIndex + delta + count) % count
   }
 
-  // Apply a "/" entry: it switches the project / plan mode / run mode, and the token
-  // is cut back out of the prompt. Returns the new text + caret for the textarea.
+  // Apply a "/" entry: it switches the project / plan mode / run mode, toggles a label,
+  // sets the work status or flips a PM switch, and the token is cut back out of the
+  // prompt. Returns the new text + caret for the textarea.
   applySlash(item: SlashItem, text: string, caret: number): { text: string; caret: number } {
     if (item.kind === 'project' && item.projectId) void this.setProject(item.projectId)
     else if (item.kind === 'plan') this.setPlanMode(true)
     else if (item.kind === 'build') this.setPlanMode(false)
     else if (item.kind === 'local' || item.kind === 'worktree') this.setMode(item.kind)
     else if (item.kind === 'label' && item.labelId) this.toggleLabel(item.labelId)
+    else if (item.kind === 'status' && item.statusId) this.setStatus(item.statusId)
+    else if (item.kind === 'create-pm-ticket') this.toggleCreatePmTicket()
+    else if (item.kind === 'pm-ticket') this.togglePmTicketMode()
 
     const q = slashQueryAt(text, caret)
     const next = q ? textWithoutSlash(text, q.start, caret) : { text, caret }
@@ -386,6 +484,74 @@ class AgentComposerStore extends Store {
     this.isPlanMode = isPlan
   }
 
+  // Picking a model drops an effort the new model does not accept (back to Default).
+  setModel(model: ClaudeModel | null): void {
+    this.model = model
+    this.effort = resolveEffort(model, this.effort)
+  }
+
+  // An effort the current model does not accept is ignored.
+  setEffort(effort: ClaudeEffort | null): void {
+    if (effort && !effortsForModel(this.model).includes(effort)) return
+    this.effort = effort
+  }
+
+  toggleUltrathink(): void {
+    this.isUltrathink = !this.isUltrathink
+  }
+
+  // The configured status the chip shows. An id that is no longer configured reads as
+  // no status at all.
+  get selectedStatus(): WorkStatus | null {
+    if (!this.statusId) return null
+    return findWorkStatus(resolveWorkStatuses(settings.workStatuses), this.statusId) ?? null
+  }
+
+  // Single choice: picking the current status clears it, picking another one replaces
+  // it. An id that is not configured is ignored.
+  setStatus(id: string): void {
+    if (this.statusId === id) {
+      this.statusId = null
+      return
+    }
+    if (!findWorkStatus(resolveWorkStatuses(settings.workStatuses), id)) return
+    this.statusId = id
+  }
+
+  clearStatus(): void {
+    this.statusId = null
+  }
+
+  toggleCreatePmTicket(): void {
+    this.isCreatePmTicket = !this.isCreatePmTicket
+  }
+
+  // Turning the key input off also empties it, so a hidden key never reaches the prompt.
+  togglePmTicketMode(): void {
+    if (this.isPmTicketMode) {
+      this.isPmTicketMode = false
+      this.setPmTicketKey('')
+      return
+    }
+    this.isPmTicketMode = true
+  }
+
+  // Non-reactive draft write; the store is only touched when the key goes from blank
+  // to filled or back.
+  setPmTicketKey(text: string): void {
+    pmKeyDraft = text
+    const has = text.trim().length > 0
+    if (has !== this.hasPmTicketKey) this.hasPmTicketKey = has
+  }
+
+  // The per-ticket picks go back to their defaults once a ticket is filed.
+  private resetFilingPicks(): void {
+    this.statusId = null
+    this.isCreatePmTicket = false
+    this.isPmTicketMode = false
+    this.setPmTicketKey('')
+  }
+
   // File the typed text as a ticket in the selected project and hand it to a Claude
   // terminal — in a worktree branched off the chosen base, or in the project itself.
   // Returns true when the ticket was filed (the prompt was consumed), so the view
@@ -436,10 +602,24 @@ class AgentComposerStore extends Store {
         updatedAt: now
       }
       dailyTaskRepo.upsert(task)
-      await openTaskInTerminal(task, () => {}, this.mode === 'worktree', {
-        base: this.baseBranch,
-        isPlanMode: this.isPlanMode
+      // The PM instructions ride in the prompt only: they are never written into the
+      // ticket above. A status id that is no longer configured is dropped here.
+      const promptPreamble = buildPmPreamble({
+        createTicket: this.isCreatePmTicket,
+        ticketKey: this.isPmTicketMode ? getPmTicketKeyDraft() : '',
+        projectName: project.name,
+        projectPath: project.path
       })
+      const statusId = this.selectedStatus?.id ?? null
+      const tabId = await openTaskInTerminal(task, () => {}, this.mode === 'worktree', {
+        base: this.baseBranch,
+        isPlanMode: this.isPlanMode,
+        promptPreamble: promptPreamble || undefined,
+        model: this.model,
+        effort: this.effort,
+        isUltrathink: this.isUltrathink
+      })
+      if (tabId && statusId) setTabWorkStatus(tabId, statusId)
       // Clear the draft only after the terminal is up: the Cmd+Enter keyup still
       // fires on the textarea (whose value is the old text) and its selection
       // handler writes that value back into the draft — clearing here, after the
@@ -447,6 +627,7 @@ class AgentComposerStore extends Store {
       // launch (throw above) keeps the draft, so the prompt survives for a retry.
       setDraft('')
       resetTicketMeta()
+      this.resetFilingPicks()
       attachmentsStore.clear()
       return true
     } finally {

@@ -1,0 +1,49 @@
+#!/bin/sh
+# Crafterm statusline bridge. Claude Code runs this as its statusLine command and
+# passes the session JSON on stdin. The JSON is stored per pane for the sidebar, then
+# the input goes to the user's previous statusline command (unchanged output), or a
+# default line is printed when there was none. POSIX sh only, no jq.
+
+input=$(cat)
+
+# Store the latest JSON for this pane. Every failure here is silent.
+if [ -n "$CRAFTERM_CTX_DIR" ] && [ -n "$CRAFTERM_PANE_ID" ]; then
+  {
+    mkdir -p "$CRAFTERM_CTX_DIR" &&
+    tmp="$CRAFTERM_CTX_DIR/.$CRAFTERM_PANE_ID.$$.tmp" &&
+    printf '%s\n' "$input" > "$tmp" &&
+    mv -f "$tmp" "$CRAFTERM_CTX_DIR/$CRAFTERM_PANE_ID.json"
+  } 2>/dev/null
+fi
+
+# Hand the same input to the previous statusline command, if there was one.
+bin_dir=$(dirname "$0")
+previous=""
+if [ -f "$bin_dir/statusline-previous-command" ]; then
+  previous=$(cat "$bin_dir/statusline-previous-command" 2>/dev/null)
+fi
+if [ -n "$previous" ]; then
+  printf '%s\n' "$input" | sh -c "$previous"
+  exit $?
+fi
+
+# Default line: model, context usage and git branch. Fields are read with sed from the
+# single-line JSON; a missing field is left out.
+flat=$(printf '%s' "$input" | tr -d '\n')
+model=$(printf '%s' "$flat" | sed -n 's/.*"model"[[:space:]]*:[[:space:]]*{[^}]*"display_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+pct=$(printf '%s' "$flat" | sed -n 's/.*"used_percentage"[[:space:]]*:[[:space:]]*\([0-9.]*\).*/\1/p')
+dir=$(printf '%s' "$flat" | sed -n 's/.*"current_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+if [ -z "$dir" ]; then
+  dir=$(printf '%s' "$flat" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+fi
+branch=""
+if [ -n "$dir" ]; then
+  branch=$(git -C "$dir" branch --show-current 2>/dev/null)
+fi
+
+line=""
+if [ -n "$model" ]; then line="$model"; fi
+pct=${pct%%.*}
+if [ -n "$pct" ]; then line="${line:+$line · }ctx ${pct}%"; fi
+if [ -n "$branch" ]; then line="${line:+$line · }$branch"; fi
+printf '%s\n' "$line"

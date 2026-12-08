@@ -5,6 +5,7 @@ export interface GsEntry {
     | 'project'
     | 'feature'
     | 'pane'
+    | 'page'
     | 'notebook'
     | 'bookmark'
     | 'plan'

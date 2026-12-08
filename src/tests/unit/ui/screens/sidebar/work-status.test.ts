@@ -41,7 +41,8 @@ vi.mock('@views/screens/pickers/claude/claude', () => ({
   showClaudeSessionResume: () => {}
 }))
 
-const { tabWorkStatus, splitPinnedByStatus } = await import('@views/screens/sidebar/sidebar.store')
+const { tabWorkStatus, splitPinnedByStatus, pinnedTabsWithStatus } = await import('@views/screens/sidebar/sidebar.store')
+const { state } = await import('@views/state/spine')
 
 const tab = (id: string, opts: { pinned?: boolean; marked?: TabWorkStatus; archived?: boolean } = {}): TabNode => ({
   kind: 'tab',
@@ -50,7 +51,8 @@ const tab = (id: string, opts: { pinned?: boolean; marked?: TabWorkStatus; archi
   titleLocked: false,
   color: null,
   pinned: !!opts.pinned,
-  root: { type: 'leaf', paneId: 'p-' + id },
+  pages: [{ id: id + '-pg', title: 'Page 1', root: { type: 'leaf', paneId: 'p-' + id } }],
+  activePageId: id + '-pg',
   ...(opts.marked ? { markedStatus: opts.marked } : {}),
   ...(opts.archived ? { status: 'archived' as const } : {})
 })
@@ -101,15 +103,21 @@ describe('tabWorkStatus', () => {
   it('ranks ticket statuses review over test over wip', () => {
     const multi = (id: string): TabNode => ({
       ...tab(id),
-      root: {
-        type: 'split',
-        dir: 'row',
-        sizes: [50, 50],
-        children: [
-          { type: 'leaf', paneId: 'p-' + id + '-1' },
-          { type: 'leaf', paneId: 'p-' + id + '-2' }
-        ]
-      }
+      pages: [
+        {
+          id: id + '-pg',
+          title: 'Page 1',
+          root: {
+            type: 'split',
+            dir: 'row',
+            sizes: [50, 50],
+            children: [
+              { type: 'leaf', paneId: 'p-' + id + '-1' },
+              { type: 'leaf', paneId: 'p-' + id + '-2' }
+            ]
+          }
+        }
+      ]
     })
     spine.panes.set('p-a-1', { dailyTaskId: 'wip-task' })
     spine.panes.set('p-a-2', { dailyTaskId: 'test-task' })
@@ -159,6 +167,12 @@ describe('splitPinnedByStatus', () => {
     expect(ids(kept.children)).toEqual(['b'])
   })
 
+  it('keeps a tab with any other status in place instead of throwing', () => {
+    const split = splitPinnedByStatus([tab('n', { pinned: true, marked: 'now' }), tab('c', { pinned: true, marked: 'custom-id' })], keepAll)
+    expect(ids(split.rest)).toEqual(['n', 'c'])
+    expect([...split.test, ...split.review, ...split.progress]).toEqual([])
+  })
+
   it('keeps an emptied pinned worktree in the Pinned group', () => {
     const wt = worktree('wt', [tab('a', { marked: 'review' })], true)
     const split = splitPinnedByStatus([wt], keepAll)
@@ -193,5 +207,50 @@ describe('splitPinnedByStatus', () => {
     spine.taskStatus.set('task-1', 'wip')
     const split = splitPinnedByStatus([tab('a', { pinned: true })], keepAll)
     expect(ids(split.progress)).toEqual(['a'])
+  })
+})
+
+describe('pin order', () => {
+  const pinnedTab = (id: string, pinnedAt: number | undefined, marked?: TabWorkStatus): TabNode => ({
+    ...tab(id, { pinned: true, marked }),
+    ...(pinnedAt === undefined ? {} : { pinnedAt })
+  })
+
+  it('orders the Pinned rows by pin time, not tree order', () => {
+    const split = splitPinnedByStatus([pinnedTab('x', 300), pinnedTab('y', 100), pinnedTab('z', 200)], keepAll)
+    expect(ids(split.rest)).toEqual(['y', 'z', 'x'])
+  })
+
+  it('orders each status group by pin time, oldest first', () => {
+    const split = splitPinnedByStatus(
+      [pinnedTab('a', 300, 'test'), pinnedTab('b', 100, 'test'), pinnedTab('c', 200, 'review')],
+      keepAll
+    )
+    expect(ids(split.test)).toEqual(['b', 'a'])
+    expect(ids(split.review)).toEqual(['c'])
+  })
+
+  it('times a tab pulled out of a pinned container by its own stamp, else the container stamp', () => {
+    const wt: WorktreeNode = {
+      ...worktree('wt', [tab('a', { marked: 'test' }), { ...tab('c', { marked: 'test' }), pinnedAt: 50 }], true),
+      pinnedAt: 200
+    }
+    const split = splitPinnedByStatus([wt, pinnedTab('t1', 100, 'test')], keepAll)
+    expect(ids(split.test)).toEqual(['c', 't1', 'a'])
+  })
+
+  it('sorts an unstamped node first and keeps tree order on equal stamps', () => {
+    const wt = worktree('wt', [], true)
+    expect(ids(splitPinnedByStatus([pinnedTab('x', 10), wt], keepAll).rest)).toEqual(['wt', 'x'])
+    expect(ids(splitPinnedByStatus([pinnedTab('p', undefined), pinnedTab('q', undefined)], keepAll).rest)).toEqual([
+      'p',
+      'q'
+    ])
+  })
+
+  it('pinnedTabsWithStatus follows the same pin-time order', () => {
+    state.tree = [pinnedTab('late', 500, 'progress'), pinnedTab('early', 100, 'progress')]
+    expect(ids(pinnedTabsWithStatus('progress'))).toEqual(['early', 'late'])
+    state.tree = []
   })
 })

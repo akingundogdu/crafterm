@@ -11,11 +11,11 @@ import {
   poppedOut
 } from '@views/state/spine'
 import { buildContentBox } from './content-nodes'
-import { findTab, panesInLayout } from '@views/tree/tree'
+import { activePage, allTabs, findTab, isEmptyPage, panesInLayout } from '@views/tree/tree'
 import { mountPanes } from '@views/pane/pane'
 import { autoFitTileFont, clearAutoFitFont } from '@views/terminal/terminal.store'
 import {
-  tabContainers,
+  pageContainers,
   layoutSig,
   makePopoutFocus,
   persistResizedLayout,
@@ -28,6 +28,7 @@ import {
 import { buildPoppedOutPlaceholder } from './components/popped-out-placeholder'
 import { buildAgentComposer, refreshAgentComposer } from './components/agent-composer'
 import { buildSideBySideBar } from './components/side-by-side-bar'
+import { buildEmptyPage } from './components/empty-page'
 
 const contentEl = document.getElementById('content')!
 
@@ -179,14 +180,14 @@ class ContentController {
 
   // The Cmd+clicked terminals, tiled by the view's own split layout (one row until
   // the user drags tiles into columns). Their pane elements are BORROWED from their
-  // tab containers (never re-created, so the terminals keep running); leaving the
+  // page containers (never re-created, so the terminals keep running); leaving the
   // view rebuilds those containers from their layouts. The layout goes through the
   // same buildNode as a tab's, so tiles get resizers and drop zones for free.
   private renderSideBySide = (): void => {
     const count = sideBySideTabs().filter((id) => findTab(state.tree, id)).length
     const root = sideBySideLayout()
 
-    tabContainers.forEach((e) => (e.el.style.display = 'none'))
+    pageContainers.forEach((e) => (e.el.style.display = 'none'))
     this.toggleComposer(false)
 
     if (!this.sideBySideEl) {
@@ -216,11 +217,12 @@ class ContentController {
   }
 
   renderContent = (): void => {
-    // Drop containers for tabs that no longer exist (closed tabs).
-    for (const [id, entry] of tabContainers) {
-      if (!findTab(state.tree, id)) {
+    // Drop containers for pages that no longer exist (closed pages and tabs).
+    const livePageIds = new Set(allTabs(state.tree).flatMap((t) => t.pages.map((p) => p.id)))
+    for (const [id, entry] of pageContainers) {
+      if (!livePageIds.has(id)) {
         entry.el.remove()
-        tabContainers.delete(id)
+        pageContainers.delete(id)
       }
     }
     // A closed tile's slot goes away and the rest re-tile (or the view ends).
@@ -232,29 +234,32 @@ class ContentController {
     if (this.sideBySideEl) this.sideBySideEl.style.display = 'none'
     panes.forEach(clearAutoFitFont) // tiles return to the user's font outside the view
     const tab = state.activeTabId ? findTab(state.tree, state.activeTabId) : null
-    // No tab, or every pane of the active tab is in a pop-out window: there is
+    const page = tab ? activePage(tab) : null
+    // No tab, or every pane of the active page is in a pop-out window: there is
     // nothing to dock here, so show the empty/composer state instead of a
     // space-filling placeholder.
-    if (!tab || isFullyPoppedOut(tab.root)) {
-      tabContainers.forEach((e) => (e.el.style.display = 'none'))
+    if (!page || isFullyPoppedOut(page.root)) {
+      pageContainers.forEach((e) => (e.el.style.display = 'none'))
       this.toggleComposer(true)
       return
     }
     this.toggleComposer(false)
-    let entry = tabContainers.get(tab.id)
+    let entry = pageContainers.get(page.id)
     if (!entry) {
-      const tabEl = buildContentBox('tab-content')
-      contentEl.appendChild(tabEl)
-      entry = { el: tabEl, sig: '' }
-      tabContainers.set(tab.id, entry)
+      const pageEl = buildContentBox('tab-content')
+      contentEl.appendChild(pageEl)
+      entry = { el: pageEl, sig: '' }
+      pageContainers.set(page.id, entry)
     }
-    const sig = layoutSig(tab.root)
+    // A page with no panes shows the empty-page panel (Terminal / Claude terminal).
+    const empty = isEmptyPage(page)
+    const sig = empty ? '#empty' : layoutSig(page.root)
     if (entry.sig !== sig) {
-      entry.el.replaceChildren(this.buildNode(tab.root))
+      entry.el.replaceChildren(empty && tab ? buildEmptyPage(tab.id, page.id) : this.buildNode(page.root))
       entry.sig = sig
     }
-    tabContainers.forEach((e, id) => {
-      e.el.style.display = id === tab.id ? 'flex' : 'none'
+    pageContainers.forEach((e, id) => {
+      e.el.style.display = id === page.id ? 'flex' : 'none'
     })
     mountPanes()
     this.updatePaneHighlight()

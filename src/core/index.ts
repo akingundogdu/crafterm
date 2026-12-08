@@ -1,7 +1,14 @@
 import { app, BrowserWindow, nativeImage } from 'electron'
 import { join } from 'path'
 import { loadScript } from './services/scripts/scripts.service'
-import { lastCmdDir, paneCwdDir, zdotDir, runtimeDir, claudeSessionMapDir } from './services/paths/paths.service'
+import {
+  lastCmdDir,
+  paneCwdDir,
+  zdotDir,
+  runtimeDir,
+  claudeSessionMapDir,
+  claudeCtxDir
+} from './services/paths/paths.service'
 import { hydrateEnvPath } from './services/exec/exec.service'
 import * as terminal from './services/terminal.manager/terminal.manager.service'
 import * as plansWatcher from './services/plans.watcher/plans.watcher.service'
@@ -36,6 +43,7 @@ import { IosController } from '@services/ios/ios.main'
 import { TerminalController } from '@services/terminal/terminal.main'
 import { SystemController } from '@services/system/system.main'
 import { ProfilerController } from '@services/profiler/profiler.main'
+import { StatuslineController } from '@services/statusline/statusline.main'
 import { emit, Channel } from '@services/channels.main'
 import {
   createMainWindow,
@@ -83,7 +91,8 @@ const services: BaseService[] = [
   new IosController(), // ios:* / iosWorktree:* — build/run + targets/schemes
   new TerminalController(), // pty:* / proc:* — terminal + background processes
   new SystemController(), // system:* — machine CPU/memory + top processes
-  new ProfilerController() // profiler:* — performance log for a long session
+  new ProfilerController(), // profiler:* — performance log for a long session
+  new StatuslineController() // statusline:* — Claude statusline bridge (context usage per pane)
 ]
 for (const service of services) {
   service.setup?.()
@@ -112,6 +121,8 @@ function setupShellIntegration(): void {
     mkdirSync(paneCwdDir(), { recursive: true })
     // Where the SessionStart hook records each pane's live Claude session id.
     mkdirSync(claudeSessionMapDir(), { recursive: true })
+    // Where the statusline bridge stores each pane's latest Claude statusline JSON.
+    mkdirSync(claudeCtxDir(), { recursive: true })
     const dir = zdotDir()
     mkdirSync(dir, { recursive: true })
     const templates = join(runtimeDir(), 'templates')

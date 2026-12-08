@@ -2,11 +2,17 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { LayoutNode } from '@views/types/types'
 
-// Tabs the view can tile: each contributes its first pane (a split tab's root
-// still yields one tile). Kept as a mutable map so a test can seed its own tabs.
-const tabs: Record<string, { id: string; root: LayoutNode; status?: 'archived' }> = {}
+// Tabs the view can tile: each contributes the first pane of its active page (a split
+// page still yields one tile). Kept as a mutable map so a test can seed its own tabs.
+interface FakeTab {
+  id: string
+  pages: { id: string; title: string; root: LayoutNode }[]
+  activePageId: string
+  status?: 'archived'
+}
+const tabs: Record<string, FakeTab> = {}
 const tab = (id: string, paneId: string): void => {
-  tabs[id] = { id, root: { type: 'leaf', paneId } }
+  tabs[id] = { id, pages: [{ id: id + '-pg', title: 'Page 1', root: { type: 'leaf', paneId } }], activePageId: id + '-pg' }
 }
 
 const spine = vi.hoisted(() => ({
@@ -26,7 +32,7 @@ vi.mock('@views/tree/tree', async (importOriginal) => ({
 vi.mock('@services', () => ({ terminalService: {} }))
 
 const {
-  tabContainers,
+  pageContainers,
   setSideBySide,
   sideBySideTabs,
   sideBySideLayout,
@@ -45,7 +51,7 @@ const paneIdsOf = (node: LayoutNode | null): unknown =>
 describe('side-by-side view state', () => {
   beforeEach(() => {
     exitSideBySide()
-    tabContainers.clear()
+    pageContainers.clear()
     for (const k of Object.keys(tabs)) delete tabs[k]
     tab('t1', 'p1')
     tab('t2', 'p2')
@@ -77,8 +83,8 @@ describe('side-by-side view state', () => {
   })
 
   it('invalidates every tab container on the way out — their panes were borrowed', () => {
-    tabContainers.set('t1', { el: document.createElement('div'), sig: 'sig-1' })
-    tabContainers.set('t2', { el: document.createElement('div'), sig: 'sig-2' })
+    pageContainers.set('t1', { el: document.createElement('div'), sig: 'sig-1' })
+    pageContainers.set('t2', { el: document.createElement('div'), sig: 'sig-2' })
     setSideBySide(['t1', 't2'])
 
     exitSideBySide()
@@ -86,7 +92,7 @@ describe('side-by-side view state', () => {
     expect(isSideBySide()).toBe(false)
     expect(sideBySideTabs()).toEqual([])
     expect(sideBySideLayout()).toBeNull()
-    expect([...tabContainers.values()].map((e) => e.sig)).toEqual(['', ''])
+    expect([...pageContainers.values()].map((e) => e.sig)).toEqual(['', ''])
   })
 
   it('knows which terminals are on screen as tiles', () => {
@@ -143,11 +149,11 @@ describe('side-by-side view state', () => {
   })
 
   it('leaves the containers alone when the view was never on', () => {
-    tabContainers.set('t1', { el: document.createElement('div'), sig: 'sig-1' })
+    pageContainers.set('t1', { el: document.createElement('div'), sig: 'sig-1' })
 
     exitSideBySide()
 
-    expect(tabContainers.get('t1')?.sig).toBe('sig-1')
+    expect(pageContainers.get('t1')?.sig).toBe('sig-1')
   })
 
   it('builds a lone leaf or an equal row from pane ids', () => {
@@ -177,9 +183,9 @@ describe('side-by-side view state', () => {
     })
 
     it('drops a tile whose pane was closed out of a still-open tab', () => {
-      tabs.t2.root = { type: 'leaf', paneId: 'p2b' }
+      tabs.t2.pages[0].root = { type: 'leaf', paneId: 'p2b' }
       setSideBySide(['t1', 't2', 't3'])
-      tabs.t2.root = { type: 'leaf', paneId: 'p2c' }
+      tabs.t2.pages[0].root = { type: 'leaf', paneId: 'p2c' }
 
       pruneSideBySide()
 
@@ -223,7 +229,7 @@ describe('side-by-side view state', () => {
     })
 
     it('ends the view and shows the last terminal on its own when one tile is left', () => {
-      tabContainers.set('t2', { el: document.createElement('div'), sig: 'sig-2' })
+      pageContainers.set('t2', { el: document.createElement('div'), sig: 'sig-2' })
       setSideBySide(['t1', 't2'])
       spine.state.activeTabId = 't1'
       tabs.t1.status = 'archived'
@@ -234,7 +240,7 @@ describe('side-by-side view state', () => {
       expect(sideBySideLayout()).toBeNull()
       expect(spine.state.activeTabId).toBe('t2')
       expect(spine.state.activePaneId).toBe('p2')
-      expect(tabContainers.get('t2')?.sig).toBe('')
+      expect(pageContainers.get('t2')?.sig).toBe('')
     })
 
     it('changes nothing while every tile is still open', () => {

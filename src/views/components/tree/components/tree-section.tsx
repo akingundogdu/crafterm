@@ -12,6 +12,34 @@ export default class TreeSection extends Component {
     const rt = getTreeRuntime(treeId)
     const section = rt.sectionById.get(id)
     if (!section) return <div class="crtree-section" />
+    if (section.collapsible) {
+      return (
+        <div
+          class={'crtree-section crtree-section-collapsible' + (section.collapsed ? ' crtree-section-collapsed' : '')}
+          aria-expanded={section.collapsed ? 'false' : 'true'}
+          onClick={() => rt.callbacks.onToggleSection?.(section.key ?? '')}
+        >
+          <span class="crtree-section-chevron" aria-hidden="true" />
+          <span class="crtree-section-dot" style={{ background: section.color ?? 'transparent' }} />
+          {section.label}
+          {section.addable ? (
+            <button
+              class="crtree-section-add"
+              type="button"
+              title="New terminal in this section"
+              aria-label="New terminal in this section"
+              onClick={(e: MouseEvent) => {
+                // The header folds on click; the "+" only opens its menu.
+                e.stopPropagation()
+                rt.callbacks.onAddToSection?.(section.key ?? '', e)
+              }}
+            >
+              +
+            </button>
+          ) : null}
+        </div>
+      )
+    }
     if (!section.group) return <div class="crtree-section">{section.label}</div>
     return (
       <div

@@ -1,6 +1,7 @@
 import { Store } from '@geajs/core'
 import { panes, state } from '@views/state/spine'
-import { allTabs, panesInLayout, ancestorFolders } from '../lib/tree'
+import { allTabs, ancestorFolders } from '../lib/tree'
+import { tabPaneIds } from '@views/tree/tree'
 import { paneStatus } from '@views/pane/pane'
 import { zshService } from '@services'
 import { paletteCommandRepo } from '@repositories'
@@ -136,7 +137,7 @@ export function buildOpenTerminals(): OpenTerminal[] {
   for (const tab of allTabs(state.tree)) {
     const trail = ancestorFolders(state.tree, tab.id)
     const group = trail && trail.length ? trail.map((f) => f.name).join(' / ') : ''
-    for (const pid of panesInLayout(tab.root)) {
+    for (const pid of tabPaneIds(tab)) {
       const p = panes.get(pid)
       if (!p) continue
       all.push({

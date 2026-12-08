@@ -9,6 +9,9 @@ export type PaneRole = 'claude' | 'app' | 'build' | 'shell'
 // ---- Pane layout (split tree) ----
 export interface SavedLeaf {
   type: 'leaf'
+  // The whole layout of an empty tab page (no panes). Restore shows the empty-page
+  // panel instead of spawning a terminal.
+  empty?: boolean
   // Stable per-pane identity that survives restarts (UUID v4). Generated on
   // first creation; reused on restore so plan-file ownership stays attached.
   stableId?: string
@@ -62,17 +65,29 @@ export interface SavedSplit {
 export type SavedNode = SavedLeaf | SavedSplit
 
 // ---- Sidebar tree (folders + terminal tabs) ----
+// One page of a tab (see SavedTabNode.pages).
+export interface SavedTabPage {
+  title: string
+  root: SavedNode
+}
 export interface SavedTabNode {
   kind: 'tab'
   title: string
   titleLocked: boolean
   color: string | null
   pinned: boolean
+  pinnedAt?: number // epoch ms when pinned; orders the Pinned area
+  // The first page's layout. A single-page tab with the default page title is
+  // saved with this field alone, so state from before pages loads unchanged.
   root: SavedNode
+  // Every page, in strip order (pages[0] has the same layout as root). Written
+  // only when the tab has more than one page or a renamed page.
+  pages?: SavedTabPage[]
+  activePage?: number // index into pages of the page on screen
   detailsOpen?: boolean
   status?: NodeStatus // derived from child panes; 'archived' when closed
   archivedByWorktree?: boolean // archived by worktree-reconcile (not a user close)
-  markedStatus?: 'review' | 'test' | 'progress' // hand-set work status (sidebar tint + Pinned grouping)
+  markedStatus?: string // hand-set work-status id (sidebar tint + status section); unknown ids are ignored on load
 }
 export interface SavedFolder {
   kind: 'folder'
@@ -80,6 +95,7 @@ export interface SavedFolder {
   color: string | null
   collapsed: boolean
   pinned: boolean
+  pinnedAt?: number
   children: SavedSidebarNode[]
   group?: string
   feature?: string // worktree/feature folder marker (the branch name)
@@ -135,6 +151,7 @@ export interface SavedProject {
   color: string | null
   collapsed: boolean
   pinned: boolean
+  pinnedAt?: number
   children: SavedSidebarNode[]
   path: string
   command?: string
@@ -168,6 +185,7 @@ export interface SavedWorktree {
   color: string | null
   collapsed: boolean
   pinned: boolean
+  pinnedAt?: number
   children: SavedSidebarNode[]
   group?: string
   branch: string
@@ -216,6 +234,7 @@ export interface SavedSidebar {
   details: { status: boolean; git: boolean; panes: boolean; paneList?: boolean }
   groupByRecency?: boolean
   newTree?: boolean
+  collapsedStatuses?: string[] // ids of collapsed work-status sections
 }
 
 // Database tool: persisted connection tree (passwords plaintext, user's choice).
@@ -371,6 +390,12 @@ export interface SavedState {
   commandHistory?: string[] // app-tracked command history
   font?: SavedFont
   sidebar?: SavedSidebar
+  // User-defined sidebar work statuses (Settings -> Sidebar); order = section order.
+  workStatuses?: { id: string; title: string; color: string }[]
+  // Lazy terminal loading (Settings -> Sidebar); missing fields keep the defaults.
+  lazyLoad?: { enabled?: boolean; loadAtStartup?: string[] }
+  // Command sent to every idle Claude session from the sidebar ⋯ menu.
+  sessionCommand?: { title?: string; command?: string }
   dbTree?: SavedDbNode[] // Database tool: project/folder/connection tree
   // User-defined Claude usage caps (tokens) — drive the % display in the top
   // status bar. Optional; sensible defaults are baked in.

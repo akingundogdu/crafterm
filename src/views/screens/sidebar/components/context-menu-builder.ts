@@ -7,6 +7,7 @@ import { ancestorFolders } from '@views/tree/tree'
 import {
   selectTab,
   closeTab,
+  confirmAndUnloadTab,
   togglePin,
   toggleCollapse,
   deleteFolder,
@@ -15,19 +16,24 @@ import {
   newFolder,
   autoNameTab,
   setNodeGroup,
-  setTabWorkStatus
+  setTabWorkStatus,
+  addEmptyPage
 } from '@views/commands/commands'
 import { showRunApps, showFeatureSetup, showRunCommand } from '@views/screens/pickers/project/project'
 import { promptText } from '@views/components/dialog/prompt-text'
 import { promptSelect } from '@views/components/dialog/prompt-select'
-import { type ContextMenuItem } from '@views/components/context-menu/context-menu'
+import { showContextMenu, type ContextMenuItem } from '@views/components/context-menu/context-menu'
 import {
   multiSelectedIds,
   showSideBySide,
   clearSideBySideSelection,
-  pinnedTabsWithStatus,
+  tabWorkStatus,
+  tabsWithStatus,
+  workStatusTitle,
   showTabsSideBySide
 } from '../sidebar.store'
+import { changeStatusChildren, resolveWorkStatuses } from '@views/work-status/work-status'
+import { isLoadedTab } from '@views/lazy-load/lazy-load'
 import { iosWorktreeMenuItems } from '@views/screens/ios-worktree/ios-worktree'
 import { isWorktreeFolder, isWorktreeContainer, worktreeProjectOf, newWorktree, removeWorktree } from '@services/worktrees'
 import { shellService } from '@services'
@@ -64,6 +70,15 @@ async function promptGroup(node: FolderNode | ProjectNode): Promise<void> {
   setNodeGroup(node.id, group)
 }
 
+// The "+" on a work-status section header: a terminal or a Claude terminal in the
+// selected group (the placement of Cmd+T / Cmd+Shift+T), given the section's status.
+export function showStatusAddMenu(e: MouseEvent, statusId: string): void {
+  showContextMenu(e, [
+    { label: 'Terminal', run: () => void paneActions.addTabWithStatus(statusId, false) },
+    { label: 'Claude terminal', run: () => void paneActions.addTabWithStatus(statusId, true) }
+  ])
+}
+
 export function buildMenu(node: SidebarNode, ctx: MenuContext): ContextMenuItem[] {
   const items: ContextMenuItem[] = []
   if (node.kind === 'tab' && node.status === 'archived') {
@@ -73,22 +88,21 @@ export function buildMenu(node: SidebarNode, ctx: MenuContext): ContextMenuItem[
     const trail = ancestorFolders(state.tree, node.id)
     const parentId = trail && trail.length ? trail[trail.length - 1].id : null
     items.push({ label: UITexts.Sidebar.menu.newClaudeTerminal, run: () => void newClaudeTab(parentId) })
+    // An empty page in this tab; the page offers Terminal / Claude terminal.
+    items.push({ label: UITexts.Pages.menu.newPage, run: () => addEmptyPage(node.id) })
     items.push({ label: UITexts.Sidebar.menu.rename, run: () => ctx.beginRename(node.id) })
     if (node.titleLocked) items.push({ label: UITexts.Sidebar.menu.autoName, run: () => autoNameTab(node.id) })
     items.push({ label: node.pinned ? 'Unpin' : 'Pin', run: () => togglePin(node.id) })
-    // Hand-set work status (no ticket needed): tints the row, groups it in Pinned.
-    if (node.markedStatus !== 'test') {
-      items.push({ label: 'Mark as testing', run: () => setTabWorkStatus(node.id, 'test') })
-    }
-    if (node.markedStatus !== 'review') {
-      items.push({ label: 'Mark as review', run: () => setTabWorkStatus(node.id, 'review') })
-    }
-    if (node.markedStatus !== 'progress') {
-      items.push({ label: 'Mark as in progress', run: () => setTabWorkStatus(node.id, 'progress') })
-    }
-    if (node.markedStatus) {
-      items.push({ label: 'Clear status', run: () => setTabWorkStatus(node.id, null) })
-    }
+    // Hand-set work status (no ticket needed): tints the row, groups it in its status section.
+    items.push({
+      label: 'Change status',
+      children: changeStatusChildren(
+        resolveWorkStatuses(settings.workStatuses),
+        node.markedStatus,
+        (id) => setTabWorkStatus(node.id, id),
+        () => setTabWorkStatus(node.id, null)
+      )
+    })
     // Cmd+click marks extra terminals; with more than one marked, show them tiled
     // in the content area (todomraex8usk1). A view only — nothing moves.
     const marked = multiSelectedIds()
@@ -99,13 +113,18 @@ export function buildMenu(node: SidebarNode, ctx: MenuContext): ContextMenuItem[
       })
       items.push({ label: 'Clear selection', run: () => clearSideBySideSelection() })
     }
-    // A row of the pinned "In progress" section: tile that whole section at once.
-    const inProgress = pinnedTabsWithStatus('progress').map((t) => t.id)
-    if (inProgress.length > 1 && inProgress.includes(node.id)) {
+    // A row of a work-status section: tile that whole section at once.
+    const own = tabWorkStatus(node)
+    const sectionTabs = own ? tabsWithStatus(own).map((t) => t.id) : []
+    if (own && sectionTabs.length > 1 && sectionTabs.includes(node.id)) {
       items.push({
-        label: `View ${inProgress.length} terminals in progress`,
-        run: () => showTabsSideBySide(inProgress)
+        label: `View ${sectionTabs.length} terminals: ${workStatusTitle(own)}`,
+        run: () => showTabsSideBySide(sectionTabs)
       })
+    }
+    // Stops the tab's terminals but keeps its layout; clicking the row loads it again.
+    if (isLoadedTab(node)) {
+      items.push({ label: UITexts.Sidebar.menu.unloadTerminal, run: () => void confirmAndUnloadTab(node.id) })
     }
     items.push({ label: UITexts.Sidebar.menu.closeTab, run: () => closeTab(node.id), danger: true })
   } else if (isWorktreeFolder(node)) {

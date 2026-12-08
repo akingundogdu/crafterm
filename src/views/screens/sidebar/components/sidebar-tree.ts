@@ -1,8 +1,11 @@
 import type { SidebarNode, TabNode, WorktreeNode, ProjectNode, TabWorkStatus } from '@views/types/types'
 import type { TreeView, TreeSection } from '@views/components/treeview/treeview'
 import { UITexts } from '@texts'
-import { state, settings, panes } from '@views/state/spine'
-import { allTabs, panesInLayout, findById, isContainer } from '@views/tree/tree'
+import { state, settings, panes, requestSidebar } from '@views/state/spine'
+import { persistence } from '@repositories/persistence.service'
+import { toggleCollapsedId } from '@views/work-status/work-status'
+import { paneCtxSuffix, tabCtxOf } from '@views/terminal/statusline-ctx'
+import { allTabs, findById, isContainer, isTabUnloaded, tabPaneIds } from '@views/tree/tree'
 import { toggleCollapse, toggleTabDetails, setNodeGroup } from '@views/commands/commands'
 import { isWorktreeContainer, worktreeProjectOf } from '@services/worktrees'
 import {
@@ -13,8 +16,7 @@ import {
   tabWorkStatus,
   tabPoppedOut,
   makeDockTabClick,
-  WORK_STATUS_LABEL,
-  WORK_STATUS_TITLE,
+  workStatusTitle,
   folderCrumb,
   isMultiSelected,
   CLAUDE_STATUS_LABEL,
@@ -22,13 +24,15 @@ import {
   makeProcessRowClick,
   makeKillProcess,
   makePaneRowClick,
+  makePageRowClick,
   makePlanRowClick,
   makeNewWorktreeClick
 } from '../sidebar.store'
 import { buildAdapter, type AdapterContext } from './tree-adapter'
+import { showStatusAddMenu } from './context-menu-builder'
 import { mountTree } from '@views/components/tree/tree'
 import { isCountersEnabled, noteTreeRebuild } from '@services/profiler/profiler.counters'
-import type { TreeRow, TreeSectionData, DetailRow, Badge, RowAction, TreeIcon } from '@views/components/tree/tree'
+import type { TreeRow, TreeSectionData, DetailRow, Badge, RowAction, TreeIcon, WorkStatusTone } from '@views/components/tree/tree'
 
 // The bridge from the sidebar's `SidebarNode` model to the modern, data-driven
 // `components/tree`. It builds each node's row DATA (icon / badges / detail /
@@ -39,24 +43,27 @@ import type { TreeRow, TreeSectionData, DetailRow, Badge, RowAction, TreeIcon } 
 // tree exposed, so `sidebar.ts` / `search-input` / `keyboard-nav` need no change
 // beyond choosing which tree to mount.
 
-function iconOf(n: SidebarNode): TreeIcon {
+// A terminal tab row has no icon; containers keep theirs.
+export function iconOf(n: SidebarNode): TreeIcon | null {
   if (n.kind === 'project') return 'project'
   if (n.kind === 'worktree') return 'worktree'
   if (n.kind === 'folder') return n.feature ? 'worktree' : 'folder'
-  return 'terminal'
+  return null
 }
 
 // Tooltip of a work-status pill: hand-set vs. derived from the tab's ticket.
-function workStatusTitle(n: TabNode, work: TabWorkStatus): string {
-  return WORK_STATUS_TITLE[n.markedStatus ? 'marked' : 'ticket'][work]
+function workStatusTooltip(n: TabNode, work: TabWorkStatus): string {
+  return (n.markedStatus !== undefined ? 'Marked as ' : 'Ticket is in ') + workStatusTitle(work)
 }
 
-// Row modifier: a tab with a work status is tinted with its status colour.
+// Row modifiers: a tab with a work status is tinted with its status colour; an
+// unloaded tab (terminals not running) is dimmed.
 function extraClassOf(n: SidebarNode): string | undefined {
   if (n.kind === 'worktree' && n.archiving) return 'crtree-archiving'
   if (n.kind !== 'tab') return undefined
   const work = tabWorkStatus(n)
-  return work ? 'crtree-work-' + work : undefined
+  const classes = [work ? 'crtree-work-status-' + work : '', isTabUnloaded(n) ? 'crtree-unloaded' : ''].filter(Boolean)
+  return classes.length ? classes.join(' ') : undefined
 }
 
 // Trailing badges: Claude/task status pill, pop-out mark, folder child-count, pin dot.
@@ -67,9 +74,9 @@ function badgesOf(n: SidebarNode): Badge[] {
     if (work) {
       out.push({
         kind: 'status',
-        text: WORK_STATUS_LABEL[work],
-        tone: work,
-        title: workStatusTitle(n, work)
+        text: workStatusTitle(work),
+        tone: `work-status-${work}`,
+        title: workStatusTooltip(n, work)
       })
     } else {
       const cs = claudeStatusOfTab(n)
@@ -117,10 +124,17 @@ function tabDetailRows(n: TabNode): DetailRow[] {
   const info = tabDetail(n)
   if (info) out.push({ id: 'info:' + n.id, kind: 'text', label: info })
 
-  const paneIds = panesInLayout(n.root)
+  const paneIds = tabPaneIds(n)
   if (settings.sidebar.details.paneList && paneIds.length > 1) {
     for (const id of paneIds) {
-      out.push({ id: 'pane:' + id, kind: 'pane', label: panes.get(id)?.title || 'terminal', onClick: makePaneRowClick(id) })
+      const pane = panes.get(id)
+      const ctxSuffix = pane?.claude ? paneCtxSuffix(pane.stableId) : ''
+      out.push({
+        id: 'pane:' + id,
+        kind: 'pane',
+        label: (pane?.title || 'terminal') + ctxSuffix,
+        onClick: makePaneRowClick(id)
+      })
     }
   }
   for (const plan of plansForTab(n)) {
@@ -135,10 +149,30 @@ function tabDetailRows(n: TabNode): DetailRow[] {
   return out
 }
 
+// Sub-rows for the pages of a terminal tab with more than one page, always shown.
+function pageRows(n: TabNode): DetailRow[] {
+  if (n.pages.length < 2 || n.status === 'archived') return []
+  return n.pages.map((page) => ({
+    id: 'page:' + page.id,
+    kind: 'page' as const,
+    label: page.title,
+    current: page.id === n.activePageId,
+    dim: page.unloaded === true,
+    onClick: makePageRowClick(n.id, page.id)
+  }))
+}
+
 function detailOf(n: SidebarNode): DetailRow[] {
   if (n.kind === 'worktree' || n.kind === 'project') return processDetail(n)
-  if (n.kind === 'tab') return tabDetailRows(n)
+  if (n.kind === 'tab') return [...pageRows(n), ...tabDetailRows(n)]
   return []
+}
+
+// Fold or unfold one work-status section; the choice survives a restart.
+export function toggleStatusCollapsed(id: string): void {
+  settings.sidebar.collapsedStatuses = toggleCollapsedId(settings.sidebar.collapsedStatuses ?? [], id)
+  persistence.save()
+  requestSidebar()
 }
 
 export interface SidebarTreeContext extends AdapterContext {
@@ -153,7 +187,7 @@ export function createSidebarTree(host: HTMLElement, ctx: SidebarTreeContext): T
   const node = (id: string): SidebarNode | undefined => nodeById.get(id)
 
   // `withCrumb`: a top-level row of a section that shows folder paths (the
-  // Testing/Review groups, whose tabs may come from inside a pinned worktree).
+  // work-status sections, whose tabs may come from inside a folder or worktree).
   const toRow = (n: SidebarNode, withCrumb = false): TreeRow => {
     nodeById.set(n.id, n)
     const container = n.kind === 'folder' || n.kind === 'project' || n.kind === 'worktree'
@@ -171,6 +205,7 @@ export function createSidebarTree(host: HTMLElement, ctx: SidebarTreeContext): T
       multiSelected: n.kind === 'tab' && isMultiSelected(n.id),
       color: n.color ?? null,
       crumb: n.pinned || withCrumb ? folderCrumb(n.id) : null,
+      ctx: n.kind === 'tab' ? tabCtxOf(n) : null,
       badges: badgesOf(n),
       actions: actionsOf(n),
       detail: detailOf(n),
@@ -191,6 +226,11 @@ export function createSidebarTree(host: HTMLElement, ctx: SidebarTreeContext): T
         label,
         group,
         ungrouped: group && label === 'Ungrouped',
+        key: s.key,
+        collapsible: !!s.collapsible,
+        collapsed: !!s.collapsed,
+        addable: !!s.addable,
+        color: s.color ?? null,
         rows: s.nodes.map((n) => toRow(n, !!s.crumbs))
       }
     })
@@ -227,6 +267,8 @@ export function createSidebarTree(host: HTMLElement, ctx: SidebarTreeContext): T
       const r = findById(state.tree, dragId)
       if (r && isContainer(r.node)) setNodeGroup(dragId, group)
     },
+    onToggleSection: (key) => toggleStatusCollapsed(key),
+    onAddToSection: (key, e) => showStatusAddMenu(e, key),
     menu: (id) => {
       const n = node(id)
       return n ? adapter.menu?.(n) ?? [] : []
