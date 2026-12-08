@@ -36,7 +36,8 @@ function makeTab(title: string, paneId: string, titleLocked: boolean): TabNode {
     id: 't1',
     title,
     titleLocked,
-    root: { type: 'leaf', paneId }
+    pages: [{ id: 'pg1', title: 'Page 1', root: { type: 'leaf', paneId } }],
+    activePageId: 'pg1'
   } as unknown as TabNode
 }
 

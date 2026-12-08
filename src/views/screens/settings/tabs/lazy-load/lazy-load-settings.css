@@ -1,0 +1,19 @@
+.lazy-load-settings {
+  margin-top: 14px;
+}
+.lazy-load-settings-enable {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.lazy-load-settings-always {
+  margin: 10px 0 6px;
+  font-size: 12px;
+  opacity: 0.7;
+}
+.lazy-load-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

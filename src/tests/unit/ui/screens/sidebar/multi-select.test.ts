@@ -66,7 +66,8 @@ const tab = (id: string, opts: { pinned?: boolean; marked?: TabWorkStatus; archi
   titleLocked: false,
   color: null,
   pinned: !!opts.pinned,
-  root: { type: 'leaf', paneId: 'p-' + id },
+  pages: [{ id: id + '-pg', title: 'Page 1', root: { type: 'leaf', paneId: 'p-' + id } }],
+  activePageId: id + '-pg',
   ...(opts.marked ? { markedStatus: opts.marked } : {}),
   ...(opts.archived ? { status: 'archived' as const } : {})
 })

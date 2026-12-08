@@ -15,10 +15,13 @@ export type StatusDot = 'idle' | 'running' | 'attention'
 
 export type DropPos = 'before' | 'after' | 'inside'
 
+// A user-defined work status pill (`work-status-<id>`), coloured by its configured colour.
+export type WorkStatusTone = `work-status-${string}`
+
 export interface Badge {
   kind: 'count' | 'status' | 'pin' | 'order' | 'popout'
   text?: string // count value / status label / order number
-  tone?: StatusTone // status pill colour
+  tone?: StatusTone | WorkStatusTone // status pill colour
   title?: string
   pulse?: boolean // attention animation (running/attention states)
   shortcut?: boolean // order number is one of the first nine (Cmd+1..9)
@@ -34,10 +37,12 @@ export interface RowAction {
 // A sub-row rendered under the card (background process / pane / plan file).
 export interface DetailRow {
   id: string
-  kind: 'pane' | 'plan' | 'process' | 'text'
+  kind: 'pane' | 'plan' | 'process' | 'text' | 'page'
   label: string
   title?: string
   done?: boolean // process finished (✓ prefix)
+  current?: boolean // the tab page on screen (a 'page' row)
+  dim?: boolean // a tab page whose terminals are not loaded (a 'page' row)
   onClick?: (e: MouseEvent) => void // omitted for a non-interactive 'text' line
   onKill?: (e: MouseEvent) => void // process kill button
 }
@@ -66,6 +71,9 @@ export interface TreeRow {
   color?: string | null // colour tag → whole-card tint
   crumb?: Crumb | null
   statusDot?: StatusDot | null
+  // Claude context-window usage shown after the icon. `dim` = last known value of an
+  // unloaded tab; `title` is the hover tooltip.
+  ctx?: { percent: number; tone: 'ok' | 'warn' | 'high'; dim: boolean; title: string } | null
   badges?: Badge[]
   actions?: RowAction[]
   detail?: DetailRow[] // expandable sub-rows (already filtered for open/closed)
@@ -80,6 +88,11 @@ export interface TreeSectionData {
   label?: string
   group?: boolean // header accepts a dropped container to set its group
   ungrouped?: boolean // the "Ungrouped" header clears the group on drop
+  key?: string // stable key handed to onToggleSection (a work-status id)
+  collapsible?: boolean // header is a button that folds the section (chevron shown)
+  addable?: boolean // header shows a "+" that calls onAddToSection with its key
+  collapsed?: boolean // a collapsed section keeps its header; its rows are hidden
+  color?: string | null // dot shown before a collapsible header's label
   rows: TreeRow[]
 }
 
@@ -95,6 +108,8 @@ export interface TreeCallbacks {
   onMove(dragId: string, targetId: string | null, pos: DropPos): void
   onColor(id: string, color: string | null): void
   onSetGroup(id: string, group: string): void
+  onToggleSection?(key: string): void // a collapsible section header was clicked
+  onAddToSection?(key: string, e: MouseEvent): void // the "+" on an addable section header was clicked
   menu(id: string): ContextMenuItem[]
   colorOf?(id: string): string | null // enables the colour swatch in the menu
   numbered?: boolean // render a per-row order number (first nine map to Cmd+1..9)

@@ -1,0 +1,41 @@
+.statusline-settings {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.statusline-settings-description,
+.statusline-settings-previous {
+  font-size: 12px;
+  color: var(--text-mute);
+}
+.statusline-settings-state {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.statusline-settings-previous code {
+  font-family: inherit;
+  color: var(--text-dim);
+  word-break: break-all;
+}
+.statusline-settings-actions {
+  display: flex;
+}
+.statusline-settings-button {
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--elev-2);
+  color: var(--text);
+  cursor: pointer;
+}
+.statusline-settings-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.statusline-settings-error {
+  font-size: 12px;
+  color: var(--red);
+}

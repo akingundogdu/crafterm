@@ -3,6 +3,7 @@ import type {
   LayoutNode,
   SidebarNode,
   TabNode,
+  TabPage,
   FolderNode,
   ProjectNode,
   WorktreeNode,
@@ -11,7 +12,9 @@ import type {
   TabWorkStatus
 } from '@views/types/types'
 import { MAX_FOLDER_DEPTH } from '@views/types/types'
+import { claudeLaunchFlags, type ClaudeEffort, type ClaudeModel } from '@views/lib/claude-launch'
 import { linkTargetKind } from './link-target'
+import { forgetStatuslineCtx } from '@views/terminal/statusline-ctx'
 import {
   panes,
   browsers,
@@ -54,7 +57,19 @@ import {
   makeFolder,
   makeProject,
   projectOf,
-  isContainer
+  isContainer,
+  togglePinOn,
+  activatePageOfPane,
+  activePage,
+  activeRoot,
+  emptyLayout,
+  isEmptyPage,
+  newTabPage,
+  nextPageTitle,
+  pageFocusPane,
+  pageOfPane,
+  singlePage,
+  tabPaneIds
 } from '@views/tree/tree'
 import { findProjectByPath } from '@views/catalog/catalog'
 import { iosWorktreeEnvFor } from '../screens/ios-worktree/ios-worktree'
@@ -75,6 +90,8 @@ import { createCodePane, destroyCodePane } from '../screens/code-pane/code-pane'
 import { promptText } from '@views/components/dialog/prompt-text'
 import { promptForm } from '@views/components/dialog/prompt-form'
 import { promptConfirm } from '@views/components/dialog/confirm'
+import { UITexts } from '@texts'
+import { isLoadedTab } from '@views/lazy-load/lazy-load'
 import { promptCloseActions } from '@views/components/dialog/prompt-close-actions'
 import {
   removeWorktree,
@@ -206,17 +223,20 @@ function shQuote(s: string): string {
 // seeded with an initial prompt and titled by `lockedTitle` (e.g. an issue key).
 // The locked title means the Claude session's own /rename won't override it.
 // `isPlanMode` starts the session in Claude's plan mode (it plans before touching
-// anything) instead of building straight away.
+// anything) instead of building straight away. `launch` sets the session's model and
+// effort (`--model` / `--effort`); null or absent means Claude's default. Resolves to
+// the new tab's id.
 export async function openClaudeWithPrompt(
   parentFolderId: string | null,
   cwd: string,
   prompt: string,
   lockedTitle: string,
   dailyTaskId?: string,
-  isPlanMode = false
-): Promise<void> {
-  const flags = isPlanMode ? ' --permission-mode plan' : ''
-  await createTab(parentFolderId, {
+  isPlanMode = false,
+  launch: { model?: ClaudeModel | null; effort?: ClaudeEffort | null } = {}
+): Promise<string> {
+  const flags = claudeLaunchFlags({ isPlanMode, model: launch.model, effort: launch.effort })
+  const { tab } = await createTab(parentFolderId, {
     title: lockedTitle,
     titleLocked: true,
     command: `claude${flags} ${shQuote(prompt)}`,
@@ -224,19 +244,21 @@ export async function openClaudeWithPrompt(
     cwd,
     dailyTaskId
   })
+  return tab.id
 }
 
-async function createTab(
-  parentFolderId: string | null | undefined,
-  opts: {
-    title: string
-    titleLocked?: boolean
-    command?: string
-    claude?: boolean
-    cwd?: string
-    dailyTaskId?: string
-  }
-): Promise<{ tab: TabNode; paneId: string }> {
+interface GroupPaneOptions {
+  title: string
+  titleLocked?: boolean
+  claude?: boolean
+  cwd?: string
+  dailyTaskId?: string
+}
+
+// Spawn the first terminal of a new tab or page in the given sidebar group: the
+// group's env and shell, its project tag, the Claude flags, a locked title and a
+// daily task. Resolves to the new pane id; the caller places it in a layout.
+async function spawnGroupPane(parentFolderId: string | null | undefined, opts: GroupPaneOptions): Promise<string> {
   const folder = parentFolderId ? folderNodeById(parentFolderId) : null
   let env = folder?.env ? parseEnvLines(folder.env) : undefined
   // Inside an iOS worktree, inject CRAFTERM_IOS_SCRIPT + IOSWT_* so terminals (and
@@ -283,6 +305,33 @@ async function createTab(
       refreshPaneDailyTask(paneId)
     }
   }
+  return paneId
+}
+
+// Type the launch command into a freshly spawned group pane. The container's
+// *startup* — a small shell init the user wants on every new terminal in this
+// group — always runs first. An explicit command (e.g. "claude" for a Claude tab,
+// or a project's `command` via `openProject`) is chained after it, so the startup
+// still applies: `startup && claude`. The project's `command` is NOT auto-applied by
+// plain cmd+T (no command): that must give a vanilla terminal; cmd+shift+T opens
+// claude explicitly.
+function runLaunchCommand(parentFolderId: string | null | undefined, paneId: string, command?: string): void {
+  const folder = parentFolderId ? folderNodeById(parentFolderId) : null
+  const containerCmd = folder?.startup?.trim() || undefined
+  const built = command && containerCmd ? `${containerCmd} && ${command}` : (command ?? containerCmd)
+  // Bake in a deterministic --session-id whenever the command launches Claude —
+  // covers cmd+shift+T, "New Claude terminal", and a project whose command is
+  // `claude` (see withClaudeSessionId). A no-op for non-Claude commands.
+  const line = built ? withClaudeSessionId(built, paneId) : built
+  // Let the login shell finish its init before injecting the command.
+  if (line) setTimeout(() => terminalService.input(paneId, line + '\r'), 350)
+}
+
+async function createTab(
+  parentFolderId: string | null | undefined,
+  opts: GroupPaneOptions & { command?: string }
+): Promise<{ tab: TabNode; paneId: string }> {
+  const paneId = await spawnGroupPane(parentFolderId, opts)
   const tab: TabNode = {
     kind: 'tab',
     id: uid('t'),
@@ -290,7 +339,7 @@ async function createTab(
     titleLocked: !!opts.titleLocked,
     color: null,
     pinned: false,
-    root: { type: 'leaf', paneId }
+    ...singlePage({ type: 'leaf', paneId })
   }
   const list = parentFolderId ? folderChildren(parentFolderId) : state.tree
   list.push(tab)
@@ -305,23 +354,7 @@ async function createTab(
   renderContent()
   focusActivePane()
   persistence.save()
-  // The container's *startup* — a small shell init the user wants on every new
-  // terminal in this group — always runs first. An explicit command (e.g.
-  // "claude" for a Claude tab, or a project's `command` via `openProject`) is
-  // chained after it, so the startup still applies: `startup && claude`. The
-  // project's `command` is NOT auto-applied by plain cmd+T (no opts.command):
-  // that must give a vanilla terminal; cmd+shift+T opens claude explicitly.
-  const containerCmd = folder?.startup?.trim() || undefined
-  const built =
-    opts.command && containerCmd
-      ? `${containerCmd} && ${opts.command}`
-      : (opts.command ?? containerCmd)
-  // Bake in a deterministic --session-id whenever the command launches Claude —
-  // covers cmd+shift+T, "New Claude terminal", and a project whose command is
-  // `claude` (see withClaudeSessionId). A no-op for non-Claude commands.
-  const command = built ? withClaudeSessionId(built, paneId) : built
-  // Let the login shell finish its init before injecting the command.
-  if (command) setTimeout(() => terminalService.input(paneId, command + '\r'), 350)
+  runLaunchCommand(parentFolderId, paneId, opts.command)
   return { tab, paneId }
 }
 
@@ -487,7 +520,7 @@ export async function runApplications(
       titleLocked: true,
       color: null,
       pinned: false,
-      root
+      ...singlePage(root)
     }
     list.push(tab)
     if (!firstTabId) {
@@ -604,7 +637,7 @@ export async function createFeature(
       titleLocked: true,
       color: null,
       pinned: false,
-      root
+      ...singlePage(root)
     }
     list.push(tab)
     if (!firstTabId) {
@@ -746,10 +779,12 @@ export async function splitActivePane(dir: Dir): Promise<void> {
 
 // Split a specific pane (used by the pane ⋯ menu, which targets that pane).
 export async function splitPane(paneId: string, dir: Dir): Promise<void> {
-  const tab = allTabs(state.tree).find((t) => layoutContains(t.root, paneId))
-  if (!tab) return
+  const tab = findTabByPane(state.tree, paneId)
+  const page = tab ? pageOfPane(tab, paneId) : null
+  if (!tab || !page) return
   const newPaneId = await createPane(await liveCwd(paneId))
-  tab.root = splitInLayout(tab.root, paneId, newPaneId, dir)
+  page.root = splitInLayout(page.root, paneId, newPaneId, dir)
+  tab.activePageId = page.id
   state.activeTabId = tab.id
   state.activePaneId = newPaneId
   renderContent()
@@ -797,11 +832,12 @@ export function movePaneByDrop(dragId: string, targetId: string, zone: string): 
     selectPane(dragId)
     return
   }
-  const tab = allTabs(state.tree).find((t) => layoutContains(t.root, targetId))
-  if (!tab || dragId === targetId || !layoutContains(tab.root, dragId)) return
-  const newRoot = movePaneInLayout(tab.root, dragId, targetId, dir, before)
+  const tab = findTabByPane(state.tree, targetId)
+  const page = tab ? pageOfPane(tab, targetId) : null
+  if (!page || dragId === targetId || !layoutContains(page.root, dragId)) return
+  const newRoot = movePaneInLayout(page.root, dragId, targetId, dir, before)
   if (!newRoot) return
-  tab.root = newRoot
+  page.root = newRoot
   renderContent()
   selectPane(dragId)
   persistence.save()
@@ -841,7 +877,8 @@ export async function splitActivePaneWithClaude(): Promise<void> {
 function placeSplit(leafId: string, dir: Dir): boolean {
   const tab = state.activeTabId ? findTab(state.tree, state.activeTabId) : null
   if (!tab || !state.activePaneId) return false
-  tab.root = splitInLayout(tab.root, state.activePaneId, leafId, dir)
+  const page = pageOfPane(tab, state.activePaneId) ?? activePage(tab)
+  page.root = splitInLayout(page.root, state.activePaneId, leafId, dir)
   state.activePaneId = leafId
   renderContent()
   updateActive()
@@ -966,7 +1003,7 @@ function hostDocInNewTab(id: string, title: string): void {
     titleLocked: true,
     color: null,
     pinned: false,
-    root: { type: 'leaf', paneId: id }
+    ...singlePage({ type: 'leaf', paneId: id })
   }
   state.tree.push(tab)
   state.activeTabId = tab.id
@@ -1022,7 +1059,7 @@ export function openMarkdownInGroup(originPaneId: string, absPath: string): void
     titleLocked: true,
     color: null,
     pinned: false,
-    root: { type: 'leaf', paneId: docId }
+    ...singlePage({ type: 'leaf', paneId: docId })
   }
   const originTab = findTabByPane(state.tree, originPaneId)
   const loc = originTab ? findById(state.tree, originTab.id) : null
@@ -1051,15 +1088,15 @@ export function openFileViewer(absPath: string): void {
   hostDoc(createFilePane({ path: absPath, targetPaneId }), absPath.split('/').pop() || 'file')
 }
 
-// First real terminal pane inside a tab's layout (skips doc/code/sql/etc panes).
+// First real terminal pane inside a tab's active page (skips doc/code/sql/etc panes).
 function terminalPaneOf(tab: TabNode): string | null {
-  for (const pid of panesInLayout(tab.root)) if (panes.has(pid)) return pid
+  for (const pid of panesInLayout(activeRoot(tab))) if (panes.has(pid)) return pid
   return null
 }
 
-// First existing code editor pane inside a tab's layout.
+// First existing code editor pane inside a tab's active page.
 function codePaneOf(tab: TabNode): string | null {
-  for (const pid of panesInLayout(tab.root)) if (codePanes.has(pid)) return pid
+  for (const pid of panesInLayout(activeRoot(tab))) if (codePanes.has(pid)) return pid
   return null
 }
 
@@ -1202,23 +1239,66 @@ export function killPoppedPane(paneId: string): void {
   closePane(paneId)
 }
 
-// Archive a terminal session (never delete): preserve its layout — with stableIds
-// and bindings — in dormantRoot for later reactivation, kill its PTYs, and leave
-// the node in the tree with status 'archived' (hidden from the sidebar). The live
-// root becomes an empty placeholder until the session is reactivated.
-export function archiveTab(tab: TabNode): void {
-  // A closed session does not keep its pop-out windows: close them first, so the
-  // dormant layout is saved docked and reactivating it opens no windows.
-  panesInLayout(tab.root).forEach((id) => {
+// Preserve a live page's layout — with stableIds and bindings — in dormantRoot, dock
+// its pop-out windows and kill its PTYs. The live root becomes an empty placeholder
+// until the page is loaded again.
+function dormantizePage(page: TabPage): void {
+  // An empty page has nothing to stop; its saved layout is the empty marker.
+  if (isEmptyPage(page)) {
+    page.dormantRoot = { type: 'leaf', empty: true }
+    return
+  }
+  // A closed or unloaded session does not keep its pop-out windows: close them first,
+  // so the dormant layout is saved docked and loading it opens no windows.
+  panesInLayout(page.root).forEach((id) => {
     if (poppedOut.delete(id)) terminalService.popoutDock(id)
   })
-  tab.dormantRoot = persistence.serializeLayout(tab.root)
-  panesInLayout(tab.root).forEach((id) => {
+  page.dormantRoot = persistence.serializeLayout(page.root)
+  panesInLayout(page.root).forEach((id) => {
     destroyPane(id)
     terminalService.kill(id)
   })
-  tab.root = { type: 'leaf', paneId: '' }
+  page.root = emptyLayout()
+}
+
+// Archive a terminal session (never delete): preserve every page's layout in its
+// dormantRoot for later reactivation, kill its PTYs, and leave the node in the tree
+// with status 'archived' (hidden from the sidebar). An unloaded page already holds
+// its layout in dormantRoot and has no live panes, so that layout is kept as it is.
+export function archiveTab(tab: TabNode): void {
+  for (const page of tab.pages) {
+    if (!page.unloaded) dormantizePage(page)
+    page.unloaded = false
+  }
   tab.status = 'archived'
+}
+
+// Unload a loaded terminal session: the terminals of every page stop, the layouts are
+// kept for a later click, and the row stays in the sidebar, dimmed. Selects nothing.
+export function unloadTab(tab: TabNode): void {
+  for (const page of tab.pages) {
+    if (!page.unloaded) dormantizePage(page)
+    page.unloaded = true
+  }
+}
+
+// Context-menu "Unload terminal": asks first, then unloads the tab and refreshes.
+export async function confirmAndUnloadTab(tabId: string): Promise<void> {
+  const tab = findTab(state.tree, tabId)
+  if (!tab || !isLoadedTab(tab)) return
+  const ok = await promptConfirm({
+    title: UITexts.Sidebar.unload.title,
+    message: UITexts.Sidebar.unload.message,
+    confirmText: UITexts.Sidebar.unload.confirm
+  })
+  // The tab may have been archived or unloaded while the prompt was open.
+  if (!ok || !isLoadedTab(tab)) return
+  unloadTab(tab)
+  fixActiveAfterChange()
+  requestSidebar()
+  renderContent()
+  focusActivePane()
+  persistence.save()
 }
 
 export function closePane(paneId: string): void {
@@ -1229,12 +1309,9 @@ export function closePane(paneId: string): void {
   const viewPane = panes.get(paneId)
   if (viewPane?.isProcessView) {
     destroyPane(paneId)
-    const t = allTabs(state.tree).find((tt) => layoutContains(tt.root, paneId))
-    if (t) {
-      const nr = removePaneFromLayout(t.root, paneId)
-      if (nr === null) removeNodeById(t.id)
-      else t.root = nr
-    }
+    const t = findTabByPane(state.tree, paneId)
+    const page = t ? pageOfPane(t, paneId) : null
+    if (t && page) dropPaneFromPage(t, page, paneId, false)
     fixActiveAfterChange()
     requestSidebar()
     renderContent()
@@ -1243,9 +1320,6 @@ export function closePane(paneId: string): void {
     return
   }
 
-  // A terminal session's last pane: archive the whole session instead of
-  // destroying it, so its stableId/tickets/claude bindings survive (recoverable
-  // under "Show archived items"). Capture the layout before tearing the pane down.
   const isTerminalPane =
     !browsers.has(paneId) &&
     !docs.has(paneId) &&
@@ -1253,16 +1327,7 @@ export function closePane(paneId: string): void {
     !diffPanes.has(paneId) &&
     !filePanes.has(paneId) &&
     !codePanes.has(paneId)
-  const owningTab = allTabs(state.tree).find((t) => layoutContains(t.root, paneId))
-  if (isTerminalPane && owningTab && panesInLayout(owningTab.root).length <= 1) {
-    archiveTab(owningTab)
-    fixActiveAfterChange()
-    requestSidebar()
-    renderContent()
-    focusActivePane()
-    persistence.save()
-    return
-  }
+  const owningTab = findTabByPane(state.tree, paneId)
 
   if (browsers.has(paneId)) {
     destroyBrowserPane(paneId)
@@ -1277,24 +1342,36 @@ export function closePane(paneId: string): void {
   } else if (codePanes.has(paneId)) {
     destroyCodePane(paneId)
   } else {
+    // Permanent close of this one pane (its tab keeps other panes): its statusline
+    // file and cached reading go with it. Unload and archive never reach this branch.
+    const closed = panes.get(paneId)
     destroyPane(paneId)
     terminalService.kill(paneId)
+    if (closed?.stableId) forgetStatuslineCtx(closed.stableId)
   }
 
-  const tab = owningTab
-  if (tab) {
-    const newRoot = removePaneFromLayout(tab.root, paneId)
-    if (newRoot === null) {
-      removeNodeById(tab.id) // last (non-terminal) pane closed -> drop the tab
-    } else {
-      tab.root = newRoot
-    }
+  // A terminal's page stays when its last pane closes: it shows the empty-page panel
+  // and the tab stays in the sidebar (it closes only from the sidebar).
+  const owningPage = owningTab ? pageOfPane(owningTab, paneId) : null
+  if (owningTab && owningPage) {
+    dropPaneFromPage(owningTab, owningPage, paneId, isTerminalPane)
+    if (state.activePaneId === paneId) state.activePaneId = pageFocusPane(owningPage)
   }
   fixActiveAfterChange()
   requestSidebar()
   renderContent()
   focusActivePane()
   persistence.save()
+}
+
+// Take a closed pane out of its page's layout. The page's last pane leaves an empty
+// page when `keepEmpty` is set or the tab has other pages; otherwise a single-page tab
+// with nothing left (e.g. a tab that only hosted a doc) is dropped.
+function dropPaneFromPage(tab: TabNode, page: TabPage, paneId: string, keepEmpty: boolean): void {
+  const newRoot = removePaneFromLayout(page.root, paneId)
+  if (newRoot) page.root = newRoot
+  else if (keepEmpty || tab.pages.length > 1) page.root = emptyLayout()
+  else removeNodeById(tab.id)
 }
 
 export function closeTab(tabId: string): void {
@@ -1327,10 +1404,10 @@ function removeNodeById(id: string): void {
 function fixActiveAfterChange(): void {
   if (state.selectedNodeId && !findById(state.tree, state.selectedNodeId)) state.selectedNodeId = null
   const active = state.activeTabId ? findTab(state.tree, state.activeTabId) : null
-  if (active && active.status !== 'archived') return
-  const first = allTabs(state.tree).find((t) => t.status !== 'archived') ?? null
+  if (active && isLoadedTab(active)) return
+  const first = allTabs(state.tree).find(isLoadedTab) ?? null
   state.activeTabId = first?.id ?? null
-  state.activePaneId = first ? firstPaneOf(first.root) : null
+  state.activePaneId = first ? firstPaneOf(activeRoot(first)) : null
 }
 
 // ---- Selection ----
@@ -1340,12 +1417,247 @@ export function selectTab(tabId: string): void {
   if (!tab) return
   // Picking a terminal leaves the side-by-side view (todomraex8usk1).
   exitSideBySide()
+  // An unloaded tab has no panes yet: load it, which selects it once its terminals exist.
+  if (activePage(tab).unloaded) {
+    void paneActions.reactivateTab(tabId)
+    return
+  }
   state.activeTabId = tabId
   state.selectedNodeId = tabId
-  state.activePaneId = firstPaneOf(tab.root)
+  state.activePaneId = pageFocusPane(activePage(tab))
   renderContent()
   updateActive()
   focusActivePane()
+}
+
+// ---- Tab pages ----
+
+// Show one page of a tab. A dormant page is loaded first; its load selects it.
+export function selectPage(tabId: string, pageId: string): void {
+  const tab = findTab(state.tree, tabId)
+  const page = tab?.pages.find((p) => p.id === pageId)
+  if (!tab || !page) return
+  exitSideBySide()
+  if (page.unloaded || tab.status === 'archived') {
+    paneActions.loadPage(tabId, pageId)
+    return
+  }
+  tab.activePageId = page.id
+  state.activeTabId = tab.id
+  state.selectedNodeId = tab.id
+  state.activePaneId = pageFocusPane(page)
+  requestSidebar()
+  renderContent()
+  updateActive()
+  updatePaneActive()
+  focusActivePane()
+  persistence.save()
+}
+
+// Add an empty page to a tab and show it. The page offers Terminal / Claude terminal
+// (the empty-page panel) until a terminal is opened on it.
+export function addEmptyPage(tabId: string): void {
+  const tab = findTab(state.tree, tabId)
+  if (!tab || tab.status === 'archived') return
+  const page = newTabPage(emptyLayout(), nextPageTitle(tab))
+  tab.pages.push(page)
+  selectPage(tab.id, page.id)
+}
+
+// Add an empty page to the active tab (the "New page" shortcut).
+export function addEmptyPageToActiveTab(): void {
+  if (state.activeTabId) addEmptyPage(state.activeTabId)
+}
+
+// Pages being filled right now, so a double click opens one terminal, not two.
+const fillingPageIds = new Set<string>()
+
+// Open the first terminal (or Claude terminal) on an empty page. It starts in the
+// directory of the tab's first terminal, else the tab group's own path, and gets the
+// group's env, shell and startup like a new tab in that group.
+export async function fillEmptyPage(tabId: string, pageId: string, claude: boolean): Promise<void> {
+  const tab = findTab(state.tree, tabId)
+  const page = tab?.pages.find((p) => p.id === pageId)
+  if (!tab || !page || !isEmptyPage(page) || fillingPageIds.has(page.id)) return
+  fillingPageIds.add(page.id)
+  const loc = findById(state.tree, tab.id)
+  const folderId = loc ? folderIdOfList(loc.parent) : null
+  let paneId: string
+  try {
+    paneId = await spawnGroupPane(folderId, {
+      title: claude ? 'Claude' : tab.title,
+      claude,
+      cwd: await pageStartCwd(tab, folderId)
+    })
+  } finally {
+    fillingPageIds.delete(page.id)
+  }
+  page.root = { type: 'leaf', paneId }
+  page.lastPaneId = paneId
+  tab.activePageId = page.id
+  state.activeTabId = tab.id
+  state.selectedNodeId = tab.id
+  state.activePaneId = paneId
+  requestSidebar()
+  renderContent()
+  updateActive()
+  updatePaneActive()
+  focusActivePane()
+  persistence.save()
+  runLaunchCommand(folderId, paneId, claude ? 'claude' : undefined)
+}
+
+// Show the page `delta` steps from the active one in the active tab, wrapping around.
+export function selectPageByOffset(delta: number): void {
+  const tab = state.activeTabId ? findTab(state.tree, state.activeTabId) : null
+  if (!tab || tab.pages.length < 2) return
+  const at = tab.pages.findIndex((p) => p.id === tab.activePageId)
+  const next = tab.pages[(Math.max(at, 0) + delta + tab.pages.length) % tab.pages.length]
+  selectPage(tab.id, next.id)
+}
+
+// Show the page at a 0-based position of the active tab (Option+Cmd+1..9).
+export function selectPageByIndex(index: number): void {
+  const tab = state.activeTabId ? findTab(state.tree, state.activeTabId) : null
+  const page = tab?.pages[index]
+  if (tab && page) selectPage(tab.id, page.id)
+}
+
+export async function renamePage(tabId: string, pageId: string): Promise<void> {
+  const page = findTab(state.tree, tabId)?.pages.find((p) => p.id === pageId)
+  if (!page) return
+  const name = await promptText({
+    title: UITexts.Pages.rename.title,
+    label: UITexts.Pages.rename.label,
+    value: page.title,
+    confirmText: UITexts.Pages.rename.confirm
+  })
+  const title = name?.trim()
+  if (!title) return
+  page.title = title
+  requestSidebar()
+  persistence.save()
+}
+
+// Move a page to a new position in its tab's page order.
+export function movePage(tabId: string, pageId: string, toIndex: number): void {
+  const tab = findTab(state.tree, tabId)
+  const from = tab ? tab.pages.findIndex((p) => p.id === pageId) : -1
+  if (!tab || from < 0) return
+  const to = Math.max(0, Math.min(toIndex, tab.pages.length - 1))
+  if (to === from) return
+  const [page] = tab.pages.splice(from, 1)
+  tab.pages.splice(to, 0, page)
+  requestSidebar()
+  persistence.save()
+}
+
+// A page whose terminals run: it can be unloaded. An empty page has nothing to stop.
+export function isLoadedPage(page: TabPage): boolean {
+  return !page.unloaded && !isEmptyPage(page)
+}
+
+// "Unload page": asks first, then stops the page's terminals and keeps its layout.
+// When the page was on screen, the tab shows its next loaded page instead; a tab with
+// no loaded page left is unloaded as a whole.
+export async function confirmAndUnloadPage(tabId: string, pageId: string): Promise<void> {
+  const tab = findTab(state.tree, tabId)
+  const page = tab?.pages.find((p) => p.id === pageId)
+  if (!tab || !page || tab.status === 'archived' || !isLoadedPage(page)) return
+  const ok = await promptConfirm({
+    title: UITexts.Pages.unload.title,
+    message: UITexts.Pages.unload.message,
+    confirmText: UITexts.Pages.unload.confirm
+  })
+  // The page may have been closed, unloaded or archived while the prompt was open.
+  if (!ok || !isPageOpen(tabId, page) || !isLoadedPage(page)) return
+  dormantizePage(page)
+  page.unloaded = true
+  if (tab.activePageId === page.id) {
+    const shown = tab.pages.find((p) => !p.unloaded)
+    if (shown) {
+      tab.activePageId = shown.id
+      if (state.activeTabId === tab.id) state.activePaneId = pageFocusPane(shown)
+    } else {
+      unloadTab(tab)
+    }
+  }
+  fixActiveAfterChange()
+  requestSidebar()
+  renderContent()
+  updateActive()
+  updatePaneActive()
+  focusActivePane()
+  persistence.save()
+}
+
+// "Close page": closes the page's panes for good (after a prompt when it has any) and
+// removes the page. The last page of a tab is not removed: it stays as an empty page.
+export async function confirmAndClosePage(tabId: string, pageId: string): Promise<void> {
+  const tab = findTab(state.tree, tabId)
+  const page = tab?.pages.find((p) => p.id === pageId)
+  if (!tab || !page || tab.status === 'archived') return
+  if (!isEmptyPage(page)) {
+    const ok = await promptConfirm({
+      title: UITexts.Pages.close.title,
+      message: UITexts.Pages.close.message,
+      confirmText: UITexts.Pages.close.confirm
+    })
+    if (!ok || !isPageOpen(tabId, page)) return
+  }
+  closePage(tab, page)
+}
+
+// After a prompt: the page is still in its tab, and the tab still open (not archived).
+function isPageOpen(tabId: string, page: TabPage): boolean {
+  const tab = findTab(state.tree, tabId)
+  return !!tab && tab.status !== 'archived' && tab.pages.includes(page)
+}
+
+function closePage(tab: TabNode, page: TabPage): void {
+  // Live panes close one by one, as Cmd+W would close them; the last one leaves the
+  // page empty. An unloaded page has no live panes: its saved layout goes with it.
+  if (!page.unloaded) {
+    for (const id of panesInLayout(page.root).filter(Boolean)) {
+      if (poppedOut.delete(id)) terminalService.popoutDock(id)
+      closePane(id)
+    }
+  }
+  if (tab.pages.length > 1) {
+    const at = tab.pages.indexOf(page)
+    tab.pages.splice(at, 1)
+    if (tab.activePageId === page.id) {
+      const next = tab.pages[Math.min(at, tab.pages.length - 1)]
+      if (state.activeTabId === tab.id) {
+        selectPage(tab.id, next.id)
+        return
+      }
+      tab.activePageId = next.id
+    }
+  } else {
+    page.root = emptyLayout()
+    page.dormantRoot = undefined
+    page.unloaded = false
+  }
+  fixActiveAfterChange()
+  requestSidebar()
+  renderContent()
+  updateActive()
+  focusActivePane()
+  persistence.save()
+}
+
+// Starting directory for a new terminal on a page: the live cwd of the tab's first
+// terminal, else the path of the tab's group (project, worktree), else the active
+// terminal's directory.
+async function pageStartCwd(tab: TabNode, folderId: string | null): Promise<string | undefined> {
+  const first = tabPaneIds(tab).find((id) => panes.has(id))
+  if (first) return liveCwd(first)
+  const group = folderId ? folderNodeById(folderId) : null
+  if (group?.kind === 'project') return group.path
+  if (group?.kind === 'worktree') return group.worktreePath
+  if (group?.kind === 'folder' && group.worktreePath) return group.worktreePath
+  return activeCwd()
 }
 
 // Mark a node (e.g. a folder) as the selection context without activating it.
@@ -1355,7 +1667,7 @@ export function selectNode(id: string): void {
 }
 
 export function selectPane(paneId: string): void {
-  const tab = allTabs(state.tree).find((t) => layoutContains(t.root, paneId))
+  const tab = findTabByPane(state.tree, paneId)
   // Clicking a pane that is ON SCREEN in the side-by-side view just makes it the
   // active one — it must not collapse the view back to a single terminal
   // (todomraex8usk1). Any other pane (a notification jump, the switcher) does leave.
@@ -1366,12 +1678,16 @@ export function selectPane(paneId: string): void {
   if (p) p.attention = false
   let tabChanged = false
   if (tab) {
-    tabChanged = state.activeTabId !== tab.id
+    const pageBefore = tab.activePageId
+    activatePageOfPane(tab, paneId)
+    const page = pageOfPane(tab, paneId)
+    if (page) page.lastPaneId = paneId
+    tabChanged = state.activeTabId !== tab.id || pageBefore !== tab.activePageId
     state.activeTabId = tab.id
     state.selectedNodeId = tab.id // clicking a pane also selects its terminal in the sidebar
-    // If the pane lives in a different tab (e.g. jumped to from a notification or
-    // the Claude dashboard), switch the visible content to that tab. In the tiled
-    // view every pane is already on screen — re-rendering would only churn the DOM.
+    // If the pane lives in a different tab or page (e.g. jumped to from a notification
+    // or the Claude dashboard), switch the visible content to it. In the tiled view
+    // every pane is already on screen — re-rendering would only churn the DOM.
     if (tabChanged && !staysTiled) renderContent()
   }
   updateActive()
@@ -1401,8 +1717,9 @@ export function switchTabByIndex(index: number): void {
 export function equalizePanes(): void {
   const tab = state.activeTabId ? findTab(state.tree, state.activeTabId) : null
   if (!tab) return
-  tab.root = flattenSameDirSplits(tab.root)
-  equalizeNode(tab.root)
+  const page = activePage(tab)
+  page.root = flattenSameDirSplits(page.root)
+  equalizeNode(page.root)
   renderContent()
   persistence.save()
 }
@@ -1537,6 +1854,9 @@ export interface CreateWorktreeOptions {
   // command — the daily plan's "Run in worktree" (setup + Claude in one pane).
   claudePrompt?: string
   isPlanMode?: boolean
+  // Whole-session Claude flags for that seeded session (see claudeLaunchFlags).
+  model?: ClaudeModel | null
+  effort?: ClaudeEffort | null
   claude?: boolean
   titleLocked?: boolean
   dailyTaskId?: string
@@ -1550,6 +1870,8 @@ export interface CreateWorktreeOutcome {
   worktreePath: string
   nodeId: string | null
   paneId: string | null
+  // The sidebar tab the terminal lives in ('tab' placement only; null for a split).
+  tabId: string | null
   existed: boolean
 }
 
@@ -1635,7 +1957,7 @@ export async function createWorktreeInTerminal(
   const worktreePath = worktreePathFor(repoRoot, branch)
   const title = opts.title || branch
   const trailing = opts.claudePrompt
-    ? `claude${opts.isPlanMode ? ' --permission-mode plan' : ''} ${shQuote(opts.claudePrompt)}`
+    ? `claude${claudeLaunchFlags({ isPlanMode: opts.isPlanMode, model: opts.model, effort: opts.effort })} ${shQuote(opts.claudePrompt)}`
     : opts.trailing
 
   // The overlay lists the configured scripts as their own rows, so the user sees
@@ -1682,7 +2004,7 @@ export async function createWorktreeInTerminal(
     const newPaneId = await createPane(repoRoot)
     if (!placeSplit(newPaneId, 'row')) {
       progress.close()
-      return { worktreePath: targetPath, nodeId: existingNode?.id ?? null, paneId: null, existed }
+      return { worktreePath: targetPath, nodeId: existingNode?.id ?? null, paneId: null, tabId: null, existed }
     }
     paneId = newPaneId
     focusActivePane()
@@ -1707,7 +2029,7 @@ export async function createWorktreeInTerminal(
 
   if (existed) {
     progress.close()
-    return { worktreePath: targetPath, nodeId: existingNode?.id ?? null, paneId, existed }
+    return { worktreePath: targetPath, nodeId: existingNode?.id ?? null, paneId, tabId, existed }
   }
 
   // Follow the chain's own step markers: each script flips its row to running and
@@ -1728,7 +2050,7 @@ export async function createWorktreeInTerminal(
       'worktree',
       `${branch} did not appear in git's worktree list — see the terminal for what happened.`
     )
-    return { worktreePath, nodeId: null, paneId, existed }
+    return { worktreePath, nodeId: null, paneId, tabId, existed }
   }
   progress.markStep('materializing', 'done')
   if (tabId) moveTabUnder(tabId, node.id)
@@ -1743,7 +2065,7 @@ export async function createWorktreeInTerminal(
   await watch.done
   watch.dispose()
   progress.close()
-  return { worktreePath: node.worktreePath, nodeId: node.id, paneId, existed }
+  return { worktreePath: node.worktreePath, nodeId: node.id, paneId, tabId, existed }
 }
 
 // Poll `git worktree list` (via reconcile) until the new worktree materializes as
@@ -1812,8 +2134,11 @@ export async function createWorktreeFromPane(paneId: string): Promise<void> {
 
   // make the source pane active so the split lands next to it
   state.activePaneId = paneId
-  const owner = allTabs(state.tree).find((t) => layoutContains(t.root, paneId))
-  if (owner) state.activeTabId = owner.id
+  const owner = findTabByPane(state.tree, paneId)
+  if (owner) {
+    activatePageOfPane(owner, paneId)
+    state.activeTabId = owner.id
+  }
 
   await createWorktreeInTerminal({
     project: findProjectByPath(state.tree, repoRoot),
@@ -1889,7 +2214,7 @@ export async function gitActionFromPane(paneId: string, action: GitAction): Prom
 export function cyclePane(dir: number): void {
   const tab = state.activeTabId ? findTab(state.tree, state.activeTabId) : null
   if (!tab) return
-  const list = panesInLayout(tab.root)
+  const list = panesInLayout(activeRoot(tab))
   if (!list.length) return
   const idx = state.activePaneId ? list.indexOf(state.activePaneId) : -1
   selectPane(list[(idx + dir + list.length) % list.length])
@@ -1916,7 +2241,7 @@ export function autoNameTab(tabId: string): void {
   const tab = findTab(state.tree, tabId)
   if (!tab) return
   tab.titleLocked = false
-  const p = panes.get(firstPaneOf(tab.root) ?? '')
+  const p = panes.get(firstPaneOf(tab.pages[0].root) ?? '')
   if (p?.title) tab.title = p.title
   requestSidebar()
   persistence.save()
@@ -1933,7 +2258,7 @@ export function setNodeColor(id: string, color: string | null): void {
 export function togglePin(id: string): void {
   const r = findById(state.tree, id)
   if (!r) return
-  r.node.pinned = !r.node.pinned
+  togglePinOn(r.node, Date.now())
   requestSidebar()
   persistence.save()
 }

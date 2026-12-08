@@ -5,24 +5,30 @@ import type {
   PaneStatus,
   PlanEntry,
   ActionMenuItem,
-  TabWorkStatus
+  TabWorkStatus,
+  WorkStatus
 } from '@views/types/types'
 import { UITexts } from '@texts'
+import { resolveWorkStatuses, findWorkStatus } from '@views/work-status/work-status'
+import { savedLayoutLeafCount, savedLayoutTaskIds } from '@views/lazy-load/lazy-load'
+import { sendSessionCommand } from '@views/session-command/send-session-command'
 import { openProcessView, killProcess } from '@services/bgproc'
 import { state, panes, poppedOut, settings, paneActions, renderContent, requestSidebar } from '@views/state/spine'
 import { setSideBySide, exitSideBySide } from '@views/screens/content/content.store'
 import {
   allTabs,
   panesInLayout,
-  firstPaneOf,
   ancestorFolders,
   isContainer,
   findTab,
-  collectPinnedRoots
+  collectPinnedRoots,
+  isTabUnloaded,
+  tabPaneIds
 } from '@views/tree/tree'
 import { paneStatus, isPlanOwnedByPane } from '@views/pane/pane'
 import {
   selectPane,
+  selectPage,
   openMarkdownFile,
   toggleTabDetails,
   openTerminalRunning,
@@ -145,7 +151,7 @@ export function statusOfNode(node: SidebarNode): PaneStatus {
   const tabs: TabNode[] = node.kind === 'tab' ? [node] : allTabs([node])
   let running = false
   for (const t of tabs) {
-    for (const id of panesInLayout(t.root)) {
+    for (const id of tabPaneIds(t)) {
       const p = panes.get(id)
       if (!p) continue
       const s = paneStatus(p)
@@ -160,11 +166,19 @@ export function tabDetail(node: TabNode): string {
   const parts: string[] = []
   if (settings.sidebar.details.status) parts.push(STATUS_LABEL[statusOfNode(node)])
   if (settings.sidebar.details.git) {
-    const branch = panes.get(firstPaneOf(node.root) ?? '')?.branch
+    const branch = panes.get(tabPaneIds(node)[0] ?? '')?.branch
     if (branch) parts.push(branch)
   }
   if (settings.sidebar.details.panes) {
-    const n = panesInLayout(node.root).length
+    // An unloaded page's live root is a one-leaf placeholder, so count its saved layout.
+    const n = node.pages.reduce(
+      (sum, page) =>
+        sum +
+        (page.unloaded && page.dormantRoot
+          ? savedLayoutLeafCount(page.dormantRoot)
+          : panesInLayout(page.root).filter(Boolean).length),
+      0
+    )
     parts.push(n === 1 ? '1 pane' : `${n} panes`)
   }
   return parts.join(' · ')
@@ -174,7 +188,7 @@ export function tabDetail(node: TabNode): string {
 export function plansForTab(node: TabNode): PlanEntry[] {
   const seen = new Set<string>()
   const out: PlanEntry[] = []
-  for (const id of panesInLayout(node.root)) {
+  for (const id of tabPaneIds(node)) {
     const pane = panes.get(id)
     if (!pane) continue
     for (const plan of pane.plans) {
@@ -190,19 +204,33 @@ export function plansForTab(node: TabNode): PlanEntry[] {
 // Is there anything to reveal under a terminal row (detail line, panes, plans)?
 export function tabExpandable(node: TabNode): boolean {
   if (tabDetail(node)) return true
-  if (settings.sidebar.details.paneList && panesInLayout(node.root).length > 1) return true
+  if (settings.sidebar.details.paneList && tabPaneIds(node).length > 1) return true
   return plansForTab(node).length > 0
+}
+
+// Daily-task ids of a tab's terminals, over all pages. An unloaded page has no panes,
+// so its ids come from the saved leaves of its dormant layout.
+function tabTaskIds(node: TabNode): string[] {
+  const ids: string[] = []
+  for (const page of node.pages) {
+    if (page.unloaded && page.dormantRoot) {
+      ids.push(...savedLayoutTaskIds(page.dormantRoot))
+      continue
+    }
+    for (const id of panesInLayout(page.root)) {
+      const taskId = panes.get(id)?.dailyTaskId
+      if (taskId) ids.push(taskId)
+    }
+  }
+  return ids
 }
 
 // The issue key (e.g. CRF-12) for a terminal tab — from whichever pane in its
 // layout is assigned to a daily task.
 export function tabIssueKey(tab: TabNode): string | null {
-  for (const id of panesInLayout(tab.root)) {
-    const taskId = panes.get(id)?.dailyTaskId
-    if (taskId) {
-      const key = paneActions.dailyTaskIssueKey(taskId)
-      if (key) return key
-    }
+  for (const taskId of tabTaskIds(tab)) {
+    const key = paneActions.dailyTaskIssueKey(taskId)
+    if (key) return key
   }
   return null
 }
@@ -219,8 +247,13 @@ export function stripIssuePrefix(title: string, key: string): string {
 
 // Claude session state for a tab: the most "active" status among its Claude panes.
 export function claudeStatusOfTab(node: TabNode): 'in-progress' | 'question' | 'idle' | null {
+  return claudeStatusOfPanes(tabPaneIds(node))
+}
+
+// The most "active" Claude status among the given panes (a tab, or one of its pages).
+export function claudeStatusOfPanes(paneIds: string[]): 'in-progress' | 'question' | 'idle' | null {
   let result: 'in-progress' | 'question' | 'idle' | null = null
-  for (const id of panesInLayout(node.root)) {
+  for (const id of paneIds) {
     const p = panes.get(id)
     const s = p?.claudeStatus
     if (!s) continue
@@ -236,9 +269,7 @@ export function claudeStatusOfTab(node: TabNode): 'in-progress' | 'question' | '
 export function tabTaskBadge(node: TabNode): TabWorkStatus | null {
   let test = false
   let progress = false
-  for (const id of panesInLayout(node.root)) {
-    const taskId = panes.get(id)?.dailyTaskId
-    if (!taskId) continue
+  for (const taskId of tabTaskIds(node)) {
     const s = paneActions.dailyTaskStatus(taskId)
     if (s === 'review') return 'review'
     if (s === 'test') test = true
@@ -249,19 +280,39 @@ export function tabTaskBadge(node: TabNode): TabWorkStatus | null {
 
 // Whether any pane of the tab lives in a pop-out window (marked in the sidebar).
 export function tabPoppedOut(node: TabNode): boolean {
-  return panesInLayout(node.root).some((id) => poppedOut.has(id))
+  return tabPaneIds(node).some((id) => poppedOut.has(id))
 }
 
 // The row action of a popped-out terminal: bring its panes back into Crafterm.
 export function makeDockTabClick(node: TabNode): () => void {
   return () => {
-    for (const id of panesInLayout(node.root)) if (poppedOut.has(id)) dockPane(id)
+    for (const id of tabPaneIds(node)) if (poppedOut.has(id)) dockPane(id)
   }
 }
 
-// Effective work status of a tab: a hand-set status wins over its ticket's.
+// The configured work statuses, in settings order (built-in defaults when none is set).
+function workStatusList(): WorkStatus[] {
+  return resolveWorkStatuses(settings.workStatuses)
+}
+
+// Title of a configured work status (its id when the id is no longer configured).
+export function workStatusTitle(id: string): string {
+  return findWorkStatus(workStatusList(), id)?.title ?? id
+}
+
+// The ticket-derived status of a tab, only while its id is still configured.
+export function ticketWorkStatus(node: TabNode): TabWorkStatus | null {
+  const id = tabTaskBadge(node)
+  return id && findWorkStatus(workStatusList(), id) ? id : null
+}
+
+// Effective work status of a tab: a hand-set status wins over its ticket's. A hand-set
+// id that is no longer configured means "no status"; the saved value is left as it is.
 export function tabWorkStatus(node: TabNode): TabWorkStatus | null {
-  return node.markedStatus ?? tabTaskBadge(node)
+  if (node.markedStatus !== undefined) {
+    return findWorkStatus(workStatusList(), node.markedStatus) ? node.markedStatus : null
+  }
+  return ticketWorkStatus(node)
 }
 
 export interface PinnedStatusSplit {
@@ -271,38 +322,58 @@ export interface PinnedStatusSplit {
   rest: SidebarNode[]
 }
 
+interface Stamped<T> {
+  node: T
+  at: number
+}
+
+// Oldest pin first. Array.sort is stable, so equal stamps keep tree order.
+function oldestFirst<T>(items: Stamped<T>[]): T[] {
+  return [...items].sort((a, b) => a.at - b.at).map((s) => s.node)
+}
+
 // Split the Pinned area by work status: every tab with a status — pinned itself
 // or anywhere inside a pinned container — moves to its status group; the pinned
 // containers keep their remaining children (copies, the live tree is untouched).
+// Every group is ordered by pin time, oldest first. A tab pulled out of a pinned
+// container uses its own pin time, else the nearest pinned ancestor's. A node with
+// no pin time sorts first (as 0).
 export function splitPinnedByStatus(
   pinned: SidebarNode[],
   keep: (n: SidebarNode) => boolean
 ): PinnedStatusSplit {
-  const out: PinnedStatusSplit = { test: [], review: [], progress: [], rest: [] }
-  const pull = (n: SidebarNode): SidebarNode | null => {
+  const stamped: Record<TabWorkStatus, Stamped<TabNode>[]> = { test: [], review: [], progress: [] }
+  const rest: Stamped<SidebarNode>[] = []
+  const pull = (n: SidebarNode, ancestorAt: number | undefined): SidebarNode | null => {
     if (n.kind === 'tab') {
       const status = tabWorkStatus(n)
       if (!status) return n
-      out[status].push(n)
+      stamped[status].push({ node: n, at: n.pinnedAt ?? ancestorAt ?? 0 })
       return null
     }
     if (!isContainer(n)) return n
+    const at = n.pinned && n.pinnedAt !== undefined ? n.pinnedAt : ancestorAt
     const children: SidebarNode[] = []
     for (const c of n.children) {
       if (!keep(c)) {
         children.push(c)
         continue
       }
-      const kept = pull(c)
+      const kept = pull(c, at)
       if (kept) children.push(kept)
     }
     return { ...n, children }
   }
   for (const n of pinned) {
-    const kept = pull(n)
-    if (kept) out.rest.push(kept)
+    const kept = pull(n, undefined)
+    if (kept) rest.push({ node: kept, at: kept.pinnedAt ?? 0 })
   }
-  return out
+  return {
+    test: oldestFirst(stamped.test),
+    review: oldestFirst(stamped.review),
+    progress: oldestFirst(stamped.progress),
+    rest: oldestFirst(rest)
+  }
 }
 
 // Group path of a node ("Movve / Mobil") — shown in the Pinned section.
@@ -342,7 +413,7 @@ export function stripPinned(nodes: SidebarNode[]): SidebarNode[] {
 export function maxActivityOf(node: SidebarNode): number {
   if (node.kind === 'tab') {
     let best = 0
-    for (const id of panesInLayout(node.root)) {
+    for (const id of tabPaneIds(node)) {
       const p = panes.get(id)
       if (p && p.lastActivity > best) best = p.lastActivity
     }
@@ -399,7 +470,8 @@ export const BUILTIN_ACTION_RUN: Record<string, () => void> = {
   updateCrafterm: () => void runUpdate(),
   dailyPlan: () => showDailyPlanModal(),
   runningProcesses: () => showRunningProcessesDashboard(),
-  runningDevices: () => showRunningDevicesDashboard()
+  runningDevices: () => showRunningDevicesDashboard(),
+  sessionCommand: () => void sendSessionCommand()
 }
 
 export function runActionItem(item: ActionMenuItem): void {
@@ -411,6 +483,12 @@ export function runActionItem(item: ActionMenuItem): void {
   if (!cmd) return
   if (item.opensAs === 'split') void runInSplit(cmd)
   else void openTerminalRunning(cmd, item.title)
+}
+
+// Label of an action-menu row. The session-command row follows its setting, so renaming
+// the command in Settings -> Sidebar renames the menu item without a re-seed.
+export function actionItemTitle(item: ActionMenuItem): string {
+  return item.kind === 'builtin' && item.builtinId === 'sessionCommand' ? settings.sessionCommand.title : item.title
 }
 
 // ---- Slot-row handler factories (R4) ---------------------------------------
@@ -439,6 +517,14 @@ export function makePaneRowClick(id: string): (e: MouseEvent) => void {
   return (e) => {
     e.stopPropagation()
     selectPane(id)
+  }
+}
+
+// A page sub-row: show that page of the tab (loading it first when it is unloaded).
+export function makePageRowClick(tabId: string, pageId: string): (e: MouseEvent) => void {
+  return (e) => {
+    e.stopPropagation()
+    selectPage(tabId, pageId)
   }
 }
 
@@ -471,7 +557,7 @@ export function isMultiSelected(id: string): boolean {
 export function multiSelectedIds(): string[] {
   return [...multiSelected].filter((id) => {
     const tab = findTab(state.tree, id)
-    return !!tab && tab.status !== 'archived'
+    return !!tab && tab.status !== 'archived' && !isTabUnloaded(tab)
   })
 }
 
@@ -500,10 +586,78 @@ export function showSideBySide(tabIds: string[]): void {
 }
 
 // Pinned-area terminals with this work status — the rows of its section (e.g.
-// "In progress"). Live sessions only: an archived one has nothing to show.
-export function pinnedTabsWithStatus(status: TabWorkStatus): TabNode[] {
-  const live = (n: SidebarNode): boolean => n.kind !== 'tab' || n.status !== 'archived'
+// "In progress"). Loaded sessions only: an archived or unloaded one has nothing to show.
+export function pinnedTabsWithStatus(status: 'test' | 'review' | 'progress'): TabNode[] {
+  const live = (n: SidebarNode): boolean => n.kind !== 'tab' || (n.status !== 'archived' && !isTabUnloaded(n))
   return splitPinnedByStatus(collectPinnedRoots(state.tree).filter(live), live)[status]
+}
+
+// Pin stamp of a node moved into a status group; undefined = not pinned (no pinned
+// ancestor either), so it keeps its tree position.
+interface PinStamped<T> {
+  node: T
+  at: number | undefined
+}
+
+export interface StatusSplit {
+  // status id -> its tabs in section order: pinned ones by pin time (oldest first),
+  // then the unpinned ones in tree order
+  groups: Record<string, TabNode[]>
+  // the tree with the grouped tabs removed; containers are copies (the live tree is untouched)
+  rest: SidebarNode[]
+}
+
+// Split the whole sidebar by work status. A tab with a status (hand-set or from its
+// ticket) that passes `keep` moves out of its place into its status group, wherever it
+// sits: pinned or not, inside a pinned container or not. Its pin time is its own, else
+// the nearest pinned ancestor's. Nodes that fail `keep` stay where they are.
+export function splitTreeByStatus(tree: SidebarNode[], keep: (n: SidebarNode) => boolean): StatusSplit {
+  const stamped: Record<string, PinStamped<TabNode>[]> = {}
+  const walk = (nodes: SidebarNode[], ancestorAt: number | undefined): SidebarNode[] => {
+    const out: SidebarNode[] = []
+    for (const n of nodes) {
+      if (!keep(n)) {
+        out.push(n)
+        continue
+      }
+      if (n.kind === 'tab') {
+        const status = tabWorkStatus(n)
+        if (!status) {
+          out.push(n)
+          continue
+        }
+        const at = (n.pinned ? n.pinnedAt : undefined) ?? ancestorAt
+        if (!stamped[status]) stamped[status] = []
+        stamped[status].push({ node: n, at })
+        continue
+      }
+      if (!isContainer(n)) {
+        out.push(n)
+        continue
+      }
+      const at = n.pinned && n.pinnedAt !== undefined ? n.pinnedAt : ancestorAt
+      out.push({ ...n, children: walk(n.children, at) })
+    }
+    return out
+  }
+  const rest = walk(tree, undefined)
+  const groups: Record<string, TabNode[]> = {}
+  for (const id of Object.keys(stamped)) {
+    const entries = stamped[id]
+    const pinned = entries
+      .filter((e) => e.at !== undefined)
+      .sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
+    const unpinned = entries.filter((e) => e.at === undefined)
+    groups[id] = [...pinned, ...unpinned].map((e) => e.node)
+  }
+  return { groups, rest }
+}
+
+// Every loaded tab with this work status across the whole sidebar, in section order.
+// The "View N terminals" action tiles exactly this list.
+export function tabsWithStatus(status: TabWorkStatus): TabNode[] {
+  const live = (n: SidebarNode): boolean => n.kind !== 'tab' || (n.status !== 'archived' && !isTabUnloaded(n))
+  return splitTreeByStatus(state.tree, live).groups[status] ?? []
 }
 
 // Tile a whole status section at once ("View 5 terminals in progress"). Its rows

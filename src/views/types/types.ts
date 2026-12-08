@@ -201,10 +201,37 @@ export interface CodePane {
 
 export type NodeColor = string | null
 
-// Work status of a terminal session: 'progress' = being worked on, 'test' =
-// waiting to be tested, 'review' = waiting for code review. Set by hand on a
-// tab, or derived from its ticket.
-export type TabWorkStatus = 'review' | 'test' | 'progress'
+// Id of a user-defined work status (see WorkStatus). Set by hand on a tab, or
+// derived from its ticket. The built-in ids are 'progress', 'review' and 'test'.
+// An id that is not in settings.workStatuses means "no status".
+export type TabWorkStatus = string
+
+// One configured work status (Settings -> Sidebar -> Work statuses). The list order
+// is the order of the sidebar status sections.
+export interface WorkStatus {
+  id: string
+  title: string
+  color: string // #rrggbb
+}
+
+// One page of a tab: its own split layout of panes. A tab holds one or more pages;
+// only the active page is on screen, the others keep running hidden.
+export interface TabPage {
+  id: string
+  title: string
+  root: LayoutNode
+  // While archived or unloaded, the serialized layout (with stableIds) is preserved
+  // here so the page can be rebuilt on load; the live `root` is an empty
+  // placeholder until then.
+  dormantRoot?: SavedNode
+  // Unloaded: its terminals are not running (the layout is in dormantRoot). Set at
+  // startup for pages outside the lazy-load rule, and by "Unload terminal"; opening
+  // the page loads it.
+  unloaded?: boolean
+  // The pane that last had focus on this page; switching back to the page focuses it
+  // again. Runtime only (not persisted).
+  lastPaneId?: string
+}
 
 // A terminal session shown as one row in the sidebar.
 export interface TabNode {
@@ -214,15 +241,15 @@ export interface TabNode {
   titleLocked: boolean
   color: NodeColor
   pinned: boolean
-  root: LayoutNode
+  pinnedAt?: number // epoch ms when pinned; orders the Pinned area, oldest first
+  // The tab's pages, in strip order. Never empty.
+  pages: TabPage[]
+  activePageId: string
   detailsOpen?: boolean // sidebar row: show the detail line (default collapsed = title only)
   // Unified data model: a session is never deleted — closing flips status to
-  // 'archived' (hidden from the sidebar, shown under "Show archived items").
+  // 'archived' (hidden from the sidebar, shown under "Show archived items"). An
+  // archived tab keeps every page's layout in that page's dormantRoot.
   status?: NodeStatus
-  // While archived, the serialized layout (with stableIds) is preserved here so
-  // the session can be rebuilt on reactivate; the live `root` is an empty
-  // placeholder until then.
-  dormantRoot?: SavedNode
   // Set when the worktree-reconcile archived this tab because its worktree went
   // missing (not a user close). If the worktree reappears, un-archive reactivates
   // exactly these tabs — user-closed tabs (flag absent) stay archived.
@@ -242,6 +269,7 @@ export interface FolderNode {
   color: NodeColor
   collapsed: boolean
   pinned: boolean
+  pinnedAt?: number // epoch ms when pinned; orders the Pinned area, oldest first
   children: SidebarNode[]
   group?: string // optional group (workspace) label for the top-level header
   feature?: string // when set, this is a feature/worktree folder (the branch name)
@@ -268,6 +296,7 @@ export interface ProjectNode {
   color: NodeColor
   collapsed: boolean
   pinned: boolean
+  pinnedAt?: number // epoch ms when pinned; orders the Pinned area, oldest first
   children: SidebarNode[]
   path: string // project working directory (cmd+T opens here)
   command?: string // optional startup command (e.g. claude)
@@ -330,6 +359,7 @@ export interface WorktreeNode {
   color: NodeColor
   collapsed: boolean
   pinned: boolean
+  pinnedAt?: number // epoch ms when pinned; orders the Pinned area, oldest first
   children: SidebarNode[]
   group?: string
   branch: string // the worktree's branch (was FolderNode.feature)
@@ -363,6 +393,13 @@ export interface ActionMenuItem {
   hidden?: boolean // kept in the list but not rendered in the menu
 }
 
+// The command sent to every idle Claude session (Settings -> Sidebar). Its title is the
+// label of the sidebar ⋯ menu item.
+export interface SessionCommand {
+  title: string
+  command: string
+}
+
 // The set of built-in actions selectable in the action-menu editor. The actual
 // handlers live in sidebar.ts (they need the picker/modal imports); this is the
 // id↔label catalog shared with the Settings editor + the default seed.
@@ -381,7 +418,8 @@ export const BUILTIN_ACTIONS: { id: string; label: string }[] = [
   { id: 'updateCrafterm', label: 'Update Crafterm' },
   { id: 'dailyPlan', label: 'Daily plan' },
   { id: 'runningProcesses', label: 'Running processes' },
-  { id: 'runningDevices', label: 'Running devices' }
+  { id: 'runningDevices', label: 'Running devices' },
+  { id: 'sessionCommand', label: 'Compact all sessions' }
 ]
 
 // 'review' (code review) and 'test' are intermediate statuses with no board
@@ -680,6 +718,8 @@ export interface SidebarPrefs {
   // When true, the terminal sidebar renders with the modern data-driven gea tree
   // (`components/tree`) instead of the legacy `components/treeview`. Experimental.
   newTree?: boolean
+  // Ids of the work-status sections the user collapsed in the sidebar.
+  collapsedStatuses?: string[]
 }
 
 export const MAX_FOLDER_DEPTH = 4

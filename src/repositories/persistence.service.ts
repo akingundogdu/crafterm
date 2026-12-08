@@ -1,6 +1,6 @@
-import type { LayoutNode, NodeStatus, SidebarNode, AppNotification } from '@views/types/types'
-import type { SavedState, SavedSidebarNode, SavedNode } from '@repositories/state.types'
-import { panesInLayout } from '@views/tree/tree'
+import type { LayoutNode, NodeStatus, SidebarNode, AppNotification, TabNode, TabPage } from '@views/types/types'
+import type { SavedState, SavedSidebarNode, SavedNode, SavedTabNode } from '@repositories/state.types'
+import { defaultPageTitle, isEmptyPage, isTabUnloaded, tabPaneIds } from '@views/tree/tree'
 import { sectionEnd, sectionStart } from '@services/profiler/profiler.counters'
 import {
   panes,
@@ -108,8 +108,8 @@ function serializeNotifications(): AppNotification[] {
 // A tab's status is derived from its panes: waiting > running > (all archived →
 // archived) > idle. Mirrors the unified data model (a container reflects its
 // children's lifecycle).
-function deriveTabStatus(root: LayoutNode): NodeStatus {
-  const statuses = panesInLayout(root)
+function deriveTabStatus(paneIds: string[]): NodeStatus {
+  const statuses = paneIds
     .map((id) => panes.get(id)?.status)
     .filter((s): s is NodeStatus => !!s)
   if (!statuses.length) return 'idle'
@@ -117,6 +117,29 @@ function deriveTabStatus(root: LayoutNode): NodeStatus {
   if (statuses.includes('running')) return 'running'
   if (statuses.every((s) => s === 'archived')) return 'archived'
   return 'idle'
+}
+
+// Archived and unloaded pages keep their preserved layout (dormantRoot) so they stay
+// loadable; the live root is just an empty placeholder while dormant.
+// An empty page is saved as a marked leaf so restore does not spawn a terminal there.
+function serializePageRoot(tab: TabNode, page: TabPage): SavedNode {
+  if (page.dormantRoot && (tab.status === 'archived' || page.unloaded)) return page.dormantRoot
+  if (isEmptyPage(page)) return { type: 'leaf', empty: true }
+  return serializeLayout(page.root)
+}
+
+// `root` always holds the first page, so a single-page tab is saved exactly as
+// before pages existed. `pages` is added only when there is more to keep.
+function serializePages(tab: TabNode): Pick<SavedTabNode, 'root' | 'pages' | 'activePage'> {
+  const roots = tab.pages.map((page) => serializePageRoot(tab, page))
+  const plain = tab.pages.length === 1 && tab.pages[0].title === defaultPageTitle(1)
+  if (plain) return { root: roots[0] }
+  const active = tab.pages.findIndex((p) => p.id === tab.activePageId)
+  return {
+    root: roots[0],
+    pages: tab.pages.map((page, i) => ({ title: page.title, root: roots[i] })),
+    activePage: Math.max(0, active)
+  }
 }
 
 function serializeNode(node: SidebarNode): SavedSidebarNode {
@@ -127,10 +150,9 @@ function serializeNode(node: SidebarNode): SavedSidebarNode {
       titleLocked: node.titleLocked,
       color: node.color,
       pinned: node.pinned,
-      // Archived sessions keep their preserved layout (dormantRoot) so they stay
-      // reactivatable; the live root is just an empty placeholder while dormant.
-      root: node.status === 'archived' && node.dormantRoot ? node.dormantRoot : serializeLayout(node.root),
-      status: node.status ?? deriveTabStatus(node.root),
+      ...(node.pinnedAt !== undefined ? { pinnedAt: node.pinnedAt } : {}),
+      ...serializePages(node),
+      status: isTabUnloaded(node) ? 'idle' : (node.status ?? deriveTabStatus(tabPaneIds(node))),
       ...(node.detailsOpen ? { detailsOpen: true } : {}),
       ...(node.archivedByWorktree ? { archivedByWorktree: true } : {}),
       ...(node.markedStatus ? { markedStatus: node.markedStatus } : {})
@@ -144,6 +166,7 @@ function serializeNode(node: SidebarNode): SavedSidebarNode {
       color: node.color,
       collapsed: node.collapsed,
       pinned: node.pinned,
+      ...(node.pinnedAt !== undefined ? { pinnedAt: node.pinnedAt } : {}),
       children: node.children.map(serializeNode),
       path: node.path,
       ...(node.command ? { command: node.command } : {}),
@@ -170,6 +193,7 @@ function serializeNode(node: SidebarNode): SavedSidebarNode {
       color: node.color,
       collapsed: node.collapsed,
       pinned: node.pinned,
+      ...(node.pinnedAt !== undefined ? { pinnedAt: node.pinnedAt } : {}),
       children: node.children.map(serializeNode),
       branch: node.branch,
       worktreePath: node.worktreePath,
@@ -188,6 +212,7 @@ function serializeNode(node: SidebarNode): SavedSidebarNode {
     color: node.color,
     collapsed: node.collapsed,
     pinned: node.pinned,
+    ...(node.pinnedAt !== undefined ? { pinnedAt: node.pinnedAt } : {}),
     children: node.children.map(serializeNode),
     ...(node.group ? { group: node.group } : {}),
     ...(node.feature ? { feature: node.feature } : {}),
@@ -258,6 +283,9 @@ function persist(): void {
     bindings: settings.bindings,
     commandHistory,
     sidebar: settings.sidebar,
+    workStatuses: settings.workStatuses.map((s) => ({ ...s })),
+    lazyLoad: { enabled: settings.lazyLoad.enabled, loadAtStartup: [...settings.lazyLoad.loadAtStartup] },
+    sessionCommand: { title: settings.sessionCommand.title, command: settings.sessionCommand.command },
     notifications: serializeNotifications()
   }
   storeService.save(data)

@@ -1,6 +1,7 @@
 import { Component } from '@geajs/core'
 import { buildPaneMenu } from '../pane.store'
 import type { PaneMenuEntry } from '../pane.types'
+import { showContextMenuAt, type ContextMenuItem } from '@views/components/context-menu/context-menu'
 
 // The pane menu, pre-grouped into rows: consecutive swatch entries collapse into a
 // single color-swatches row so gea can map rows one-to-one to DOM.
@@ -8,6 +9,7 @@ type MenuRow =
   | { type: 'swatches'; key: string; swatches: { color: string | null; run: () => void }[] }
   | { type: 'label'; key: string; text: string }
   | { type: 'item'; key: string; label: string; run: () => void }
+  | { type: 'submenu'; key: string; label: string; children: ContextMenuItem[] }
 
 function groupRows(entries: PaneMenuEntry[]): MenuRow[] {
   const rows: MenuRow[] = []
@@ -23,6 +25,8 @@ function groupRows(entries: PaneMenuEntry[]): MenuRow[] {
     }
     swatchRow = null
     if (e.kind === 'label') rows.push({ type: 'label', key: `lb${idx}`, text: e.text })
+    else if (e.kind === 'submenu')
+      rows.push({ type: 'submenu', key: `sm${idx}`, label: e.label, children: e.children })
     else rows.push({ type: 'item', key: `it${idx}`, label: e.label, run: e.run })
   })
   return rows
@@ -48,6 +52,14 @@ export default class PaneMenu extends Component {
   private pick = (run: () => void): void => {
     this.closeFn()
     run()
+  }
+
+  // A submenu row closes this menu and opens its children in a context-menu flyout
+  // beside the row.
+  private openSubmenu = (ev: MouseEvent, children: ContextMenuItem[]): void => {
+    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
+    this.closeFn()
+    showContextMenuAt(r.right, r.top, children)
   }
 
   template() {
@@ -78,6 +90,13 @@ export default class PaneMenu extends Component {
               <div key={row.key} class="context-menu-label">
                 {row.text}
               </div>
+            )
+          }
+          if (row.type === 'submenu') {
+            return (
+              <button key={row.key} onClick={(ev: MouseEvent) => this.openSubmenu(ev, row.children)}>
+                {row.label}
+              </button>
             )
           }
           return (

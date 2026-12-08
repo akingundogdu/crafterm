@@ -2,13 +2,21 @@ import { describe, it, expect } from 'vitest'
 import {
   firstPaneOf, panesInLayout, layoutContains, splitInLayout, movePaneInLayout, removePaneFromLayout,
   isContainer, findById, findTab, allTabs, findTabByPane, findTabByClaudeSession, isDescendant,
-  depthOfFolder, projectOf, collectPinnedRoots, makeFolder, makeProject
+  depthOfFolder, projectOf, collectPinnedRoots, makeFolder, makeProject,
+  togglePinOn, savedPinnedAt, stampLegacyPins,
+  activePage, activeRoot, tabPaneIds, tabHasPane, pageOfPane, activatePageOfPane, isTabUnloaded,
+  dormantRoots, singlePage, defaultPageTitle, emptyLayout, savedTabPages, savedActivePageIndex,
+  nextPageTitle, isEmptyPage, pageFocusPane
 } from '@views/tree/tree'
-import type { LayoutNode, Dir, TabNode, SidebarNode } from '@views/types/types'
+import type { SavedTabNode } from '@repositories/state.types'
+import type { LayoutNode, Dir, TabNode, SidebarNode, WorktreeNode } from '@views/types/types'
 
 const leaf = (paneId: string): LayoutNode => ({ type: 'leaf', paneId })
 const split = (dir: Dir, ...children: LayoutNode[]): LayoutNode => ({ type: 'split', dir, sizes: children.map(() => 1 / children.length), children })
-const tab = (id: string, root: LayoutNode, pinned = false): TabNode => ({ kind: 'tab', id, title: id, titleLocked: false, color: null, pinned, root })
+const tab = (id: string, root: LayoutNode, pinned = false): TabNode => ({
+  kind: 'tab', id, title: id, titleLocked: false, color: null, pinned,
+  pages: [{ id: id + '-pg', title: 'Page 1', root }], activePageId: id + '-pg'
+})
 
 describe('LayoutNode helpers', () => {
   it('firstPaneOf returns the first leaf in DFS order', () => {
@@ -117,20 +125,231 @@ describe('findTabByClaudeSession', () => {
   it('matches an archived tab via its dormantRoot session id (nested)', () => {
     const archived: TabNode = {
       kind: 'tab', id: 'arch', title: 'arch', titleLocked: false, color: null, pinned: false,
-      root: { type: 'leaf', paneId: '' },
       status: 'archived',
-      dormantRoot: {
-        type: 'split', dir: 'row', sizes: [1, 1],
-        children: [
-          { type: 'leaf', stableId: 's1' },
-          { type: 'leaf', stableId: 's2', claude: true, claudeSessionId: 'sess-9' }
-        ]
-      }
+      activePageId: 'arch-pg',
+      pages: [{
+        id: 'arch-pg', title: 'Page 1',
+        root: { type: 'leaf', paneId: '' },
+        dormantRoot: {
+          type: 'split', dir: 'row', sizes: [1, 1],
+          children: [
+            { type: 'leaf', stableId: 's1' },
+            { type: 'leaf', stableId: 's2', claude: true, claudeSessionId: 'sess-9' }
+          ]
+        }
+      }]
     }
     const f = makeFolder('wt', 'worktree')
     f.children.push(archived)
     // Archived tabs are matched by the serialized id, never by the (empty) live pane.
     expect(findTabByClaudeSession([f], 'sess-9', never)?.id).toBe('arch')
     expect(findTabByClaudeSession([f], 'sess-nope', never)).toBeNull()
+  })
+})
+
+describe('pin times', () => {
+  it('togglePinOn pins with the given time and unpin drops the stamp', () => {
+    const t = tab('t', leaf('p'))
+    togglePinOn(t, 1000)
+    expect(t.pinned).toBe(true)
+    expect(t.pinnedAt).toBe(1000)
+
+    togglePinOn(t, 2000)
+    expect(t.pinned).toBe(false)
+    expect(t).not.toHaveProperty('pinnedAt')
+  })
+
+  it('savedPinnedAt keeps only numbers', () => {
+    expect(savedPinnedAt(1700000000000)).toBe(1700000000000)
+    expect(savedPinnedAt('5')).toBeUndefined()
+    expect(savedPinnedAt(null)).toBeUndefined()
+    expect(savedPinnedAt(undefined)).toBeUndefined()
+  })
+
+  it('stampLegacyPins stamps unstamped pins in pre-order tree order, below real times', () => {
+    const real = 1700000000000
+    const folder = makeFolder('f', 'F')
+    folder.children.push({ ...tab('a', leaf('pa')), pinned: true }, tab('b', leaf('pb')))
+    const wt: WorktreeNode = {
+      kind: 'worktree',
+      id: 'w',
+      name: 'W',
+      branch: 'w',
+      worktreePath: '/w',
+      color: null,
+      collapsed: false,
+      pinned: true,
+      children: [{ ...tab('d', leaf('pd')), pinned: true }]
+    }
+    const tree: SidebarNode[] = [
+      folder,
+      { ...tab('c', leaf('pc')), pinned: true },
+      wt,
+      { ...tab('e', leaf('pe')), pinned: true, pinnedAt: real }
+    ]
+
+    const out = stampLegacyPins(tree)
+    const flat: SidebarNode[] = []
+    const walk = (nodes: SidebarNode[]): void => {
+      for (const n of nodes) {
+        flat.push(n)
+        if (isContainer(n)) walk(n.children)
+      }
+    }
+    walk(out)
+    const stamps = Object.fromEntries(flat.filter((n) => n.pinned).map((n) => [n.id, n.pinnedAt]))
+
+    expect(stamps).toEqual({ a: 1, c: 2, w: 3, d: 4, e: real })
+    expect(out).toBe(tree) // stamps the live nodes in place, keeping node identity
+    expect(out[1]).toBe(tree[1])
+  })
+})
+
+describe('tab pages', () => {
+  // A tab with two pages: page A (p1, p2) and page B (p3).
+  const twoPages = (): TabNode => ({
+    kind: 'tab', id: 't', title: 't', titleLocked: false, color: null, pinned: false,
+    pages: [
+      { id: 'A', title: 'Page 1', root: split('row', leaf('p1'), leaf('p2')) },
+      { id: 'B', title: 'Page 2', root: leaf('p3') }
+    ],
+    activePageId: 'B'
+  })
+
+  it('singlePage makes one default-titled page that is active', () => {
+    const fields = singlePage(leaf('p1'))
+    expect(fields.pages).toHaveLength(1)
+    expect(fields.pages[0].title).toBe(defaultPageTitle(1))
+    expect(fields.pages[0].title).toBe('Page 1')
+    expect(fields.activePageId).toBe(fields.pages[0].id)
+  })
+
+  it('activePage follows activePageId and falls back to the first page', () => {
+    const t = twoPages()
+    expect(activePage(t).id).toBe('B')
+    expect(activeRoot(t)).toEqual(leaf('p3'))
+    t.activePageId = 'gone'
+    expect(activePage(t).id).toBe('A')
+  })
+
+  it('collects panes over every page and finds the page of a pane', () => {
+    const t = twoPages()
+    expect(tabPaneIds(t)).toEqual(['p1', 'p2', 'p3'])
+    expect(tabHasPane(t, 'p2')).toBe(true)
+    expect(tabHasPane(t, 'p9')).toBe(false)
+    expect(pageOfPane(t, 'p2')?.id).toBe('A')
+    expect(pageOfPane(t, 'p9')).toBeNull()
+    expect(findTabByPane([t], 'p1')?.id).toBe('t')
+  })
+
+  it('leaves out the empty placeholder leaf of a dormant page', () => {
+    const t = twoPages()
+    t.pages[1] = { id: 'B', title: 'Page 2', root: emptyLayout(), unloaded: true, dormantRoot: { type: 'leaf' } }
+    expect(tabPaneIds(t)).toEqual(['p1', 'p2'])
+  })
+
+  it('activatePageOfPane switches to the page that holds the pane', () => {
+    const t = twoPages()
+    activatePageOfPane(t, 'p1')
+    expect(t.activePageId).toBe('A')
+    activatePageOfPane(t, 'p9')
+    expect(t.activePageId).toBe('A')
+  })
+
+  it('a tab is unloaded only when every page is unloaded', () => {
+    const t = twoPages()
+    expect(isTabUnloaded(t)).toBe(false)
+    t.pages[0].unloaded = true
+    expect(isTabUnloaded(t)).toBe(false)
+    t.pages[1].unloaded = true
+    expect(isTabUnloaded(t)).toBe(true)
+  })
+
+  it('dormantRoots lists the saved layouts of dormant pages only', () => {
+    const t = twoPages()
+    expect(dormantRoots(t)).toEqual([])
+    t.pages[1].dormantRoot = { type: 'leaf', stableId: 's3' }
+    expect(dormantRoots(t)).toEqual([{ type: 'leaf', stableId: 's3' }])
+  })
+
+  it('finds a Claude session kept in the dormant layout of an unloaded second page', () => {
+    const t = twoPages()
+    t.pages[1] = {
+      id: 'B', title: 'Page 2', root: emptyLayout(), unloaded: true,
+      dormantRoot: { type: 'leaf', claude: true, claudeSessionId: 'sess-b' }
+    }
+    expect(findTabByClaudeSession([t], 'sess-b', () => false)?.id).toBe('t')
+    expect(findTabByClaudeSession([t], 'sess-a', (id) => id === 'p2')?.id).toBe('t')
+    expect(findTabByClaudeSession([t], 'none', () => false)).toBeNull()
+  })
+})
+
+describe('page titles, empty pages and focus', () => {
+  const tabOf = (titles: string[]): TabNode => ({
+    kind: 'tab', id: 't', title: 't', titleLocked: false, color: null, pinned: false,
+    pages: titles.map((title, i) => ({ id: 'pg' + i, title, root: leaf('p' + i) })),
+    activePageId: 'pg0'
+  })
+
+  it('nextPageTitle numbers from the page position and skips taken titles', () => {
+    expect(nextPageTitle(tabOf(['Page 1']))).toBe('Page 2')
+    expect(nextPageTitle(tabOf(['Page 1', 'Page 3']))).toBe('Page 4')
+    expect(nextPageTitle(tabOf(['Build', 'Page 3']))).toBe('Page 4')
+    expect(nextPageTitle(tabOf(['Build', 'Tests']))).toBe('Page 3')
+  })
+
+  it('isEmptyPage is true only for a live page without panes', () => {
+    expect(isEmptyPage({ id: 'a', title: 'a', root: emptyLayout() })).toBe(true)
+    expect(isEmptyPage({ id: 'a', title: 'a', root: leaf('p1') })).toBe(false)
+    expect(isEmptyPage({ id: 'a', title: 'a', root: emptyLayout(), unloaded: true, dormantRoot: { type: 'leaf' } })).toBe(false)
+    expect(isEmptyPage({ id: 'a', title: 'a', root: emptyLayout(), dormantRoot: { type: 'leaf' } })).toBe(false)
+  })
+
+  it('pageFocusPane prefers the last focused pane still on the page', () => {
+    const page = { id: 'a', title: 'a', root: split('row', leaf('p1'), leaf('p2')), lastPaneId: 'p2' }
+    expect(pageFocusPane(page)).toBe('p2')
+    page.lastPaneId = 'gone'
+    expect(pageFocusPane(page)).toBe('p1')
+    expect(pageFocusPane({ id: 'b', title: 'b', root: emptyLayout() })).toBeNull()
+  })
+})
+
+describe('saved tab pages', () => {
+  const saved = (over: Partial<SavedTabNode>): SavedTabNode => ({
+    kind: 'tab', title: 't', titleLocked: false, color: null, pinned: false,
+    root: { type: 'leaf', stableId: 'root' },
+    ...over
+  })
+
+  it('reads a tab saved before pages as one default page holding root', () => {
+    expect(savedTabPages(saved({}))).toEqual([{ title: 'Page 1', root: { type: 'leaf', stableId: 'root' } }])
+  })
+
+  it('reads the pages list when present and fills a missing title', () => {
+    const pages = savedTabPages(
+      saved({
+        pages: [
+          { title: 'Main', root: { type: 'leaf', stableId: 'a' } },
+          { title: '', root: { type: 'leaf', stableId: 'b' } }
+        ]
+      })
+    )
+    expect(pages).toEqual([
+      { title: 'Main', root: { type: 'leaf', stableId: 'a' } },
+      { title: 'Page 2', root: { type: 'leaf', stableId: 'b' } }
+    ])
+  })
+
+  it('drops malformed page entries and falls back to root when none is left', () => {
+    const broken = saved({ pages: [null, { title: 'x' }] as unknown as SavedTabNode['pages'] })
+    expect(savedTabPages(broken)).toEqual([{ title: 'Page 1', root: { type: 'leaf', stableId: 'root' } }])
+  })
+
+  it('clamps the saved active page index', () => {
+    expect(savedActivePageIndex(saved({ activePage: 1 }), 2)).toBe(1)
+    expect(savedActivePageIndex(saved({ activePage: 2 }), 2)).toBe(0)
+    expect(savedActivePageIndex(saved({ activePage: -1 }), 2)).toBe(0)
+    expect(savedActivePageIndex(saved({ activePage: 0.5 }), 2)).toBe(0)
+    expect(savedActivePageIndex(saved({}), 2)).toBe(0)
   })
 })

@@ -13,6 +13,11 @@ export interface TreeSection<T> {
   header?: HTMLElement | null
   nodes: T[]
   crumbs?: boolean // show each top-level row's folder path above it
+  key?: string // stable id of a collapsible section (a work-status id)
+  collapsible?: boolean // header toggles the section open/closed
+  collapsed?: boolean
+  addable?: boolean // header shows a "+" that adds a terminal with this status
+  color?: string | null // section dot colour (a work-status colour)
 }
 
 export interface TreeAdapter<T> {

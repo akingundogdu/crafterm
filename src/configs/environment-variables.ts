@@ -29,5 +29,7 @@ export const ENV_NAMES = {
   SessionMapDir: 'CRAFTERM_SESSION_MAP_DIR',
   // Dir where the waiting hook marks a pane (keyed by CRAFTERM_PANE_ID) while its
   // Claude session waits on the user, so the pane can flash.
-  WaitingDir: 'CRAFTERM_WAITING_DIR'
+  WaitingDir: 'CRAFTERM_WAITING_DIR',
+  // Dir where the statusline bridge stores each pane's latest Claude statusline JSON (keyed by CRAFTERM_PANE_ID).
+  CtxDir: 'CRAFTERM_CTX_DIR'
 } as const

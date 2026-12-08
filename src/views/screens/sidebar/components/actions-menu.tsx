@@ -1,7 +1,7 @@
 import { Component } from '@geajs/core'
 import { actionMenuRepo } from '@repositories'
 import type { ActionMenuItem } from '@views/types/types'
-import { BUILTIN_ACTION_RUN, runActionItem } from '../sidebar.store'
+import { BUILTIN_ACTION_RUN, actionItemTitle, runActionItem } from '../sidebar.store'
 
 // Flattened sidebar ⋯ action-menu entries for the global search (Cmd+J). Skips
 // hidden rows and builtins whose id is no longer registered, mirroring the menu.
@@ -10,7 +10,7 @@ export function actionMenuSearchEntries(): { label: string; run: () => void }[] 
   for (const item of actionMenuRepo.getAll()) {
     if (item.hidden) continue
     if (item.kind === 'builtin' && !BUILTIN_ACTION_RUN[item.builtinId ?? '']) continue
-    out.push({ label: item.title, run: () => runActionItem(item) })
+    out.push({ label: actionItemTitle(item), run: () => runActionItem(item) })
   }
   return out
 }
@@ -40,7 +40,7 @@ class ActionsMenu extends Component {
       <div class="context-menu">
         {this.items.map((item) => (
           <button key={item.id} onClick={() => this.run(item)}>
-            {item.title}
+            {actionItemTitle(item)}
           </button>
         ))}
       </div>

@@ -3,31 +3,42 @@ import type { TreeSection } from '@views/components/treeview/treeview'
 import { UITexts } from '@texts'
 import { state, settings } from '@views/state/spine'
 import { collectPinnedRoots, isContainer } from '@views/tree/tree'
-import { recencyBucket, maxActivityOf, stripPinned, splitPinnedByStatus } from '../sidebar.store'
+import { recencyBucket, maxActivityOf, stripPinned, splitTreeByStatus } from '../sidebar.store'
+import { resolveWorkStatuses } from '@views/work-status/work-status'
 import { sectionLabel, groupHeader } from './section-label'
 
-// Build the section list: Testing → Review → In progress → Pinned → Free → group
-// buckets (or recency buckets). Testing/Review/In progress hold the pinned-area
-// tabs with that status.
+// Build the section list: one section per work status (settings order), then Pinned,
+// then Free / group buckets (or recency buckets). A status section holds every tab with
+// that status, pinned or not, from anywhere in the sidebar. A collapsed one keeps its
+// header only (no rows). Tabs moved into a status section leave their old place.
 // `passesArchiveFilter` is injected by the shell (it owns the archived-view flag).
 export function buildSections(passesArchiveFilter: (n: SidebarNode) => boolean): TreeSection<SidebarNode>[] {
   const sections: TreeSection<SidebarNode>[] = []
 
-  const pinned = splitPinnedByStatus(collectPinnedRoots(state.tree).filter(passesArchiveFilter), passesArchiveFilter)
-  if (pinned.test.length) {
-    sections.push({ header: sectionLabel(UITexts.Sidebar.sections.testing), nodes: pinned.test, crumbs: true })
-  }
-  if (pinned.review.length) {
-    sections.push({ header: sectionLabel(UITexts.Sidebar.sections.review), nodes: pinned.review, crumbs: true })
-  }
-  if (pinned.progress.length) {
-    sections.push({ header: sectionLabel(UITexts.Sidebar.sections.inProgress), nodes: pinned.progress, crumbs: true })
-  }
-  if (pinned.rest.length) {
-    sections.push({ header: sectionLabel(UITexts.Sidebar.sections.pinned), nodes: pinned.rest })
+  const split = splitTreeByStatus(state.tree, passesArchiveFilter)
+  const collapsed = settings.sidebar.collapsedStatuses ?? []
+  for (const status of resolveWorkStatuses(settings.workStatuses)) {
+    const tabs = split.groups[status.id] ?? []
+    if (!tabs.length) continue
+    const isCollapsed = collapsed.includes(status.id)
+    sections.push({
+      key: status.id,
+      header: sectionLabel(status.title),
+      nodes: isCollapsed ? [] : tabs,
+      crumbs: true,
+      collapsible: true,
+      collapsed: isCollapsed,
+      addable: true,
+      color: status.color
+    })
   }
 
-  const main = stripPinned(state.tree).filter(passesArchiveFilter)
+  const pinnedRoots = collectPinnedRoots(split.rest).filter(passesArchiveFilter)
+  if (pinnedRoots.length) {
+    sections.push({ header: sectionLabel(UITexts.Sidebar.sections.pinned), nodes: pinnedRoots })
+  }
+
+  const main = stripPinned(split.rest).filter(passesArchiveFilter)
 
   if (settings.sidebar.groupByRecency) {
     // Time-based bucketing across every non-pinned row (tabs + containers).

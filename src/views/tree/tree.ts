@@ -1,5 +1,15 @@
-import type { Dir, LayoutNode, SidebarNode, TabNode, FolderNode, ProjectNode, WorktreeNode } from '@views/types/types'
-import type { SavedNode } from '@repositories/state.types'
+import type {
+  Dir,
+  LayoutNode,
+  SidebarNode,
+  TabNode,
+  TabPage,
+  FolderNode,
+  ProjectNode,
+  WorktreeNode
+} from '@views/types/types'
+import type { SavedNode, SavedTabNode, SavedTabPage } from '@repositories/state.types'
+import { uid } from '@views/lib/uid'
 
 // Folders, projects and worktrees all hold `children`; this narrows to any.
 export function isContainer(node: SidebarNode): node is FolderNode | ProjectNode | WorktreeNode {
@@ -98,6 +108,116 @@ export function removePaneFromLayout(node: LayoutNode, paneId: string): LayoutNo
 }
 
 // ===========================================================================
+// Tab pages: each tab holds one or more pages, each with its own layout
+// ===========================================================================
+
+// The layout of a page that has no panes: an empty leaf. It is also the live
+// placeholder of a dormant (unloaded or archived) page.
+export function emptyLayout(): LayoutNode {
+  return { type: 'leaf', paneId: '' }
+}
+
+// Default title of the page at 1-based position `n` in its tab.
+export function defaultPageTitle(n: number): string {
+  return `Page ${n}`
+}
+
+// The title of a page added to the tab: the first "Page N" not taken yet, counting
+// from the page's position.
+export function nextPageTitle(tab: TabNode): string {
+  const taken = new Set(tab.pages.map((p) => p.title))
+  let n = tab.pages.length + 1
+  while (taken.has(defaultPageTitle(n))) n++
+  return defaultPageTitle(n)
+}
+
+// A live page with no panes: it shows the empty-page panel (Terminal / Claude
+// terminal). A dormant page also has an empty live root, but keeps a dormantRoot.
+export function isEmptyPage(page: TabPage): boolean {
+  return !page.unloaded && !page.dormantRoot && page.root.type === 'leaf' && page.root.paneId === ''
+}
+
+// The pane to focus when the page is shown: the last focused one while it is still
+// on the page, else the page's first pane. Null for an empty page.
+export function pageFocusPane(page: TabPage): string | null {
+  if (page.lastPaneId && layoutContains(page.root, page.lastPaneId)) return page.lastPaneId
+  return firstPaneOf(page.root) || null
+}
+
+export function newTabPage(root: LayoutNode, title: string): TabPage {
+  return { id: uid('pg'), title, root }
+}
+
+// The page fields of a new tab that holds the given layout as its single page.
+export function singlePage(root: LayoutNode): Pick<TabNode, 'pages' | 'activePageId'> {
+  const page = newTabPage(root, defaultPageTitle(1))
+  return { pages: [page], activePageId: page.id }
+}
+
+// The page on screen when this tab is active. Falls back to the first page when
+// the active id is stale.
+export function activePage(tab: TabNode): TabPage {
+  return tab.pages.find((p) => p.id === tab.activePageId) ?? tab.pages[0]
+}
+
+// The live layout of the tab's active page.
+export function activeRoot(tab: TabNode): LayoutNode {
+  return activePage(tab).root
+}
+
+// Every live pane id of the tab, over all of its pages, in page order.
+export function tabPaneIds(tab: TabNode): string[] {
+  const acc: string[] = []
+  for (const page of tab.pages) panesInLayout(page.root, acc)
+  return acc.filter((id) => id !== '')
+}
+
+export function tabHasPane(tab: TabNode, paneId: string): boolean {
+  return tab.pages.some((p) => layoutContains(p.root, paneId))
+}
+
+// The page of the tab whose layout holds the given pane.
+export function pageOfPane(tab: TabNode, paneId: string): TabPage | null {
+  return tab.pages.find((p) => layoutContains(p.root, paneId)) ?? null
+}
+
+// Make the page that holds the given pane the tab's active page. No-op when no
+// page of the tab holds it.
+export function activatePageOfPane(tab: TabNode, paneId: string): void {
+  const page = pageOfPane(tab, paneId)
+  if (page) tab.activePageId = page.id
+}
+
+// A tab is unloaded when none of its pages has running terminals.
+export function isTabUnloaded(tab: TabNode): boolean {
+  return tab.pages.every((p) => p.unloaded === true)
+}
+
+// The pages of a saved tab, guarded: a well-formed `pages` list wins; otherwise the tab
+// is one page holding `root` (state saved before pages, or a single plain page).
+export function savedTabPages(saved: SavedTabNode): SavedTabPage[] {
+  const list = Array.isArray(saved.pages)
+    ? saved.pages.filter((p) => !!p && typeof p === 'object' && !!p.root && typeof p.root === 'object')
+    : []
+  if (!list.length) return [{ title: defaultPageTitle(1), root: saved.root }]
+  return list.map((p, i) => ({
+    title: typeof p.title === 'string' && p.title.trim() ? p.title : defaultPageTitle(i + 1),
+    root: p.root
+  }))
+}
+
+// Index of the saved tab's active page, clamped into [0, pageCount).
+export function savedActivePageIndex(saved: SavedTabNode, pageCount: number): number {
+  const i = saved.activePage
+  return typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < pageCount ? i : 0
+}
+
+// The saved layouts of the tab's dormant pages (unloaded, or every page when archived).
+export function dormantRoots(tab: TabNode): SavedNode[] {
+  return tab.pages.flatMap((p) => (p.dormantRoot ? [p.dormantRoot] : []))
+}
+
+// ===========================================================================
 // Sidebar tree helpers (folders + tabs)
 // ===========================================================================
 
@@ -132,9 +252,9 @@ export function allTabs(tree: SidebarNode[], acc: TabNode[] = []): TabNode[] {
   return acc
 }
 
-// The tab whose layout contains the given pane.
+// The tab whose layout contains the given pane (on any of its pages).
 export function findTabByPane(tree: SidebarNode[], paneId: string): TabNode | null {
-  return allTabs(tree).find((t) => layoutContains(t.root, paneId)) ?? null
+  return allTabs(tree).find((t) => tabHasPane(t, paneId)) ?? null
 }
 
 // A serialized (dormant) layout can nest — check every leaf for the session id.
@@ -143,22 +263,24 @@ function savedLayoutHasSession(node: SavedNode, sessionId: string): boolean {
   return node.children.some((c) => savedLayoutHasSession(c, sessionId))
 }
 
-// The tab that owns a given Claude session. An archived tab keeps its session id
-// in the serialized dormantRoot; a live tab's id lives on a pane, resolved via the
-// caller's `paneHasSession` (so this module stays free of the live-pane singleton).
-// Used by resume so a session reopens under the node it belongs to — the ~/.claude
-// history only records the session's cwd, which for a worktree session is often
-// the main checkout, not the worktree dir.
+// The tab that owns a given Claude session. An archived or unloaded tab keeps its
+// session id in the serialized dormantRoot; a live tab's id lives on a pane, resolved
+// via the caller's `paneHasSession` (so this module stays free of the live-pane
+// singleton). Used by resume so a session reopens under the node it belongs to — the
+// ~/.claude history only records the session's cwd, which for a worktree session is
+// often the main checkout, not the worktree dir.
 export function findTabByClaudeSession(
   tree: SidebarNode[],
   sessionId: string,
   paneHasSession: (paneId: string) => boolean
 ): TabNode | null {
   for (const tab of allTabs(tree)) {
-    if (tab.status === 'archived' && tab.dormantRoot) {
-      if (savedLayoutHasSession(tab.dormantRoot, sessionId)) return tab
-    } else if (panesInLayout(tab.root).some(paneHasSession)) {
-      return tab
+    for (const page of tab.pages) {
+      if (page.dormantRoot && (tab.status === 'archived' || page.unloaded)) {
+        if (savedLayoutHasSession(page.dormantRoot, sessionId)) return tab
+      } else if (panesInLayout(page.root).some(paneHasSession)) {
+        return tab
+      }
     }
   }
   return null
@@ -235,6 +357,38 @@ export function collectPinnedRoots(tree: SidebarNode[], acc: SidebarNode[] = [])
     else if (isContainer(node)) collectPinnedRoots(node.children, acc)
   }
   return acc
+}
+
+// Flip a node's pin. Pinning stamps the time; unpinning drops the stamp.
+export function togglePinOn(node: SidebarNode, now: number): void {
+  if (node.pinned) {
+    node.pinned = false
+    delete node.pinnedAt
+  } else {
+    node.pinned = true
+    node.pinnedAt = now
+  }
+}
+
+// A persisted pin time, kept only when it is a number.
+export function savedPinnedAt(value: unknown): number | undefined {
+  return typeof value === 'number' ? value : undefined
+}
+
+// Migration for pins saved before pin times existed. Every pinned node without a
+// `pinnedAt` gets 1, 2, 3, ... in tree (pre-order) order, so the Pinned area keeps
+// its old order. The small stamps sort below any real epoch-ms time. Stamps the
+// live nodes in place (node identity is kept) and returns the same tree.
+export function stampLegacyPins(tree: SidebarNode[]): SidebarNode[] {
+  let next = 1
+  const walk = (nodes: SidebarNode[]): void => {
+    for (const node of nodes) {
+      if (node.pinned && node.pinnedAt === undefined) node.pinnedAt = next++
+      if (isContainer(node)) walk(node.children)
+    }
+  }
+  walk(tree)
+  return tree
 }
 
 export function makeFolder(id: string, name: string): FolderNode {

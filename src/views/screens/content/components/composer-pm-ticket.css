@@ -1,0 +1,58 @@
+/* PianoPal PM controls under the composer's title and branch inputs. Sized in `em` like
+   the rest of the composer. */
+.composer-pm-ticket {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55em;
+}
+.composer-pm-ticket:empty {
+  display: none;
+}
+.composer-pm-ticket-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.15em 0.4em 0.15em 0.5em;
+  border: 1px solid var(--accent, #4a9eff);
+  border-radius: 0.4em;
+  color: var(--text);
+  font-size: 0.85em;
+}
+.composer-pm-ticket-chip.is-ignored {
+  border-color: var(--border);
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+.composer-pm-ticket-clear {
+  padding: 0 0.2em;
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  font-family: inherit;
+  font-size: 1em;
+  line-height: 1;
+  cursor: pointer;
+}
+.composer-pm-ticket-clear:hover {
+  color: var(--text);
+}
+.composer-pm-ticket-key {
+  flex: 1;
+  min-width: 10em;
+  padding: 0.35em 0.55em;
+  border: 1px solid var(--border);
+  border-radius: 0.4em;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 0.85em;
+  outline: none;
+}
+.composer-pm-ticket-key:focus {
+  border-color: var(--accent, #4a9eff);
+  color: var(--text);
+}
+.composer-pm-ticket-key::placeholder {
+  color: var(--text-faint);
+}

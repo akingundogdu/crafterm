@@ -2,7 +2,7 @@ import type { SidebarNode, WorktreeNode, ProjectNode } from '@views/types/types'
 import { UITexts } from '@texts'
 import { el } from '@views/lib/dom'
 import { panes, settings } from '@views/state/spine'
-import { allTabs, panesInLayout } from '@views/tree/tree'
+import { allTabs, tabPaneIds } from '@views/tree/tree'
 import { iosWorktreeTrailing } from '@views/screens/ios-worktree/ios-worktree'
 import { isWorktreeContainer, worktreeProjectOf } from '@services/worktrees'
 import {
@@ -15,9 +15,8 @@ import {
   plansForTab,
   claudeStatusOfTab,
   tabIssueKey,
-  tabTaskBadge,
-  WORK_STATUS_LABEL,
-  WORK_STATUS_TITLE,
+  ticketWorkStatus,
+  workStatusTitle,
   makeToggleDetails,
   makeProcessRowClick,
   makeKillProcess,
@@ -69,7 +68,7 @@ export function buildBelow(node: SidebarNode): HTMLElement | null {
   if (node.kind === 'worktree' || node.kind === 'project') return buildWorktreeProcesses(node)
   if (node.kind !== 'tab') return null
   const detail = tabDetail(node)
-  const paneIds = panesInLayout(node.root)
+  const paneIds = tabPaneIds(node)
   const showPanes = settings.sidebar.details.paneList && paneIds.length > 1
 
   const subBlock = node.detailsOpen && detail ? el('div', { class: 'tab-sub' }, detail) : null
@@ -144,15 +143,15 @@ export function buildTrailing(node: SidebarNode): HTMLElement | null {
   let statusPill: HTMLElement | null = null
   if (node.kind === 'tab') {
     // A code-review/test/wip task overrides the Claude status pill with its badge.
-    const taskBadge = tabTaskBadge(node)
+    const taskBadge = ticketWorkStatus(node)
     if (taskBadge) {
       statusPill = el(
         'span',
         {
-          class: 'claude-status claude-' + taskBadge,
-          title: WORK_STATUS_TITLE.ticket[taskBadge]
+          class: 'claude-status claude-work-status-' + taskBadge,
+          title: 'Ticket is in ' + workStatusTitle(taskBadge)
         },
-        WORK_STATUS_LABEL[taskBadge]
+        workStatusTitle(taskBadge)
       )
     } else {
       const cs = claudeStatusOfTab(node)
