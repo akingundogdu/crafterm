@@ -73,6 +73,8 @@ import {
   tabPaneIds
 } from '@views/tree/tree'
 import { findProjectByPath } from '@views/catalog/catalog'
+import { resolveWorkStatuses, workStatusActionFor } from '@views/work-status/work-status'
+import type { WorkStatusAction } from '@views/types/types'
 import { iosWorktreeEnvFor } from '../screens/ios-worktree/ios-worktree'
 import {
   createPane,
@@ -1293,6 +1295,11 @@ export async function confirmAndUnloadTab(tabId: string): Promise<void> {
   })
   // The tab may have been archived or unloaded while the prompt was open.
   if (!ok || !isLoadedTab(tab)) return
+  unloadTabNow(tab)
+}
+
+// Unloads a loaded tab now and refreshes the UI. Any confirmation is the caller's.
+export function unloadTabNow(tab: TabNode): void {
   unloadTab(tab)
   fixActiveAfterChange()
   requestSidebar()
@@ -2314,6 +2321,36 @@ export function setTabWorkStatus(tabId: string, status: TabWorkStatus | null): v
   else delete tab.markedStatus
   requestSidebar()
   persistence.save()
+}
+
+// The "Change status" menu pick: sets the status, then runs the target status's action.
+// Clear and re-picking the current status run nothing. Brand-new tabs use
+// setTabWorkStatus directly, so no action runs for them.
+export function changeTabWorkStatus(tabId: string, status: TabWorkStatus | null): void {
+  const tab = findTab(state.tree, tabId)
+  if (!tab) return
+  const previous = tab.markedStatus
+  setTabWorkStatus(tabId, status)
+  if (status === null || status === previous) return
+  const action = workStatusActionFor(resolveWorkStatuses(settings.workStatuses), status)
+  if (!action) return
+  console.info('[work-status] action', { tabId, status, action })
+  runWorkStatusAction(tabId, action)
+}
+
+// Runs one status action on a tab without a prompt: unload a loaded terminal, close
+// (archive) it, or open a dormant one and select it. Each is a no-op when it does not apply.
+export function runWorkStatusAction(tabId: string, action: WorkStatusAction): void {
+  const tab = findTab(state.tree, tabId)
+  if (!tab) return
+  if (action === 'unload') {
+    if (isLoadedTab(tab)) unloadTabNow(tab)
+  } else if (action === 'close') {
+    // An archived tab is already closed; re-archiving would dormantize its placeholder layout.
+    if (tab.status !== 'archived') closeTab(tabId)
+  } else if (activePage(tab).unloaded && tab.status !== 'archived') {
+    paneActions.reactivateTab(tabId)
+  }
 }
 
 export function toggleCollapse(folderId: string): void {

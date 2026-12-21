@@ -1,13 +1,22 @@
 import { Store } from '@geajs/core'
-import type { WorkStatus } from '@views/types/types'
+import type { WorkStatus, WorkStatusAction } from '@views/types/types'
 import { settings, requestSidebar } from '@views/state/spine'
 import { uid } from '@views/state/state'
 import { persistence } from '@repositories/persistence.service'
 import {
   WORK_STATUS_COLOR_PATTERN,
   WORK_STATUS_TITLE_MAX,
-  applyWorkStatusStyles
+  applyWorkStatusStyles,
+  isWorkStatusAction
 } from '@views/work-status/work-status'
+
+// Choices of the per-status action select. '' means no action (the field is removed).
+export const WORK_STATUS_ACTION_OPTIONS: { value: '' | WorkStatusAction; label: string }[] = [
+  { value: '', label: 'No action' },
+  { value: 'unload', label: 'Unload terminal' },
+  { value: 'load', label: 'Open terminal' },
+  { value: 'close', label: 'Close terminal' }
+]
 
 // Reactive mirror of settings.workStatuses for the editor list. Structural changes
 // (add, move, delete) and title/colour edits all reload the mirror, so the list the
@@ -64,6 +73,21 @@ export function setWorkStatusTitle(id: string, raw: string): string {
     commit()
   }
   return status.title
+}
+
+// Commits the action a terminal runs when moved to this status by hand. '' removes it.
+export function setWorkStatusAction(id: string, raw: string): void {
+  const status = settings.workStatuses.find((s) => s.id === id)
+  if (!status) return
+  if (raw === '') {
+    if (status.action === undefined) return
+    delete status.action
+    commit()
+    return
+  }
+  if (!isWorkStatusAction(raw) || status.action === raw) return
+  status.action = raw
+  commit()
 }
 
 // Commits a #rrggbb colour from the colour picker.

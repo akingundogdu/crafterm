@@ -391,7 +391,7 @@ export interface SavedState {
   font?: SavedFont
   sidebar?: SavedSidebar
   // User-defined sidebar work statuses (Settings -> Sidebar); order = section order.
-  workStatuses?: { id: string; title: string; color: string }[]
+  workStatuses?: { id: string; title: string; color: string; action?: string }[]
   // Lazy terminal loading (Settings -> Sidebar); missing fields keep the defaults.
   lazyLoad?: { enabled?: boolean; loadAtStartup?: string[] }
   // Command sent to every idle Claude session from the sidebar ⋯ menu.

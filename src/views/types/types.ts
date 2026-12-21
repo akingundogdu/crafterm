@@ -206,12 +206,18 @@ export type NodeColor = string | null
 // An id that is not in settings.workStatuses means "no status".
 export type TabWorkStatus = string
 
+// What a terminal does when it is moved to a status by hand (Change status menu):
+// unload it, open it, or close (archive) it.
+export type WorkStatusAction = 'unload' | 'load' | 'close'
+
 // One configured work status (Settings -> Sidebar -> Work statuses). The list order
 // is the order of the sidebar status sections.
 export interface WorkStatus {
   id: string
   title: string
   color: string // #rrggbb
+  // Runs when a terminal is moved to this status by hand. Absent = no action.
+  action?: WorkStatusAction
 }
 
 // One page of a tab: its own split layout of panes. A tab holds one or more pages;

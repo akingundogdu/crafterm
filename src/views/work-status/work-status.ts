@@ -1,4 +1,4 @@
-import type { TabWorkStatus, WorkStatus } from '@views/types/types'
+import type { TabWorkStatus, WorkStatus, WorkStatusAction } from '@views/types/types'
 import type { ContextMenuItem } from '@views/components/context-menu/context-menu.types'
 
 // User-defined work statuses: the built-in defaults, validation of the saved list,
@@ -20,6 +20,12 @@ export const WORK_STATUS_ID_PATTERN = /^[A-Za-z0-9_-]{1,40}$/
 export const WORK_STATUS_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/
 export const WORK_STATUS_TITLE_MAX = 60
 
+export const WORK_STATUS_ACTIONS: readonly WorkStatusAction[] = ['unload', 'load', 'close']
+
+export function isWorkStatusAction(v: unknown): v is WorkStatusAction {
+  return typeof v === 'string' && (WORK_STATUS_ACTIONS as readonly string[]).includes(v)
+}
+
 // Validates a saved work-status list. Returns null when the value is not an array
 // (the caller then keeps the defaults); otherwise returns the valid rows, in saved
 // order, dropping malformed rows and duplicate ids. An empty array is valid: the
@@ -36,7 +42,10 @@ export function parseWorkStatuses(raw: unknown): WorkStatus[] | null {
     if (!WORK_STATUS_ID_PATTERN.test(id) || seen.has(id)) continue
     if (!title || !WORK_STATUS_COLOR_PATTERN.test(color)) continue
     seen.add(id)
-    out.push({ id, title: title.slice(0, WORK_STATUS_TITLE_MAX), color })
+    const status: WorkStatus = { id, title: title.slice(0, WORK_STATUS_TITLE_MAX), color }
+    // An unknown action drops only the field; the status itself is kept.
+    if (isWorkStatusAction(r.action)) status.action = r.action
+    out.push(status)
   }
   return out
 }
@@ -49,6 +58,11 @@ export function resolveWorkStatuses(list: WorkStatus[] | undefined): WorkStatus[
 
 export function findWorkStatus(statuses: WorkStatus[], id: string): WorkStatus | undefined {
   return statuses.find((s) => s.id === id)
+}
+
+// The action a status runs when a terminal is moved to it by hand, or null.
+export function workStatusActionFor(statuses: WorkStatus[], id: string): WorkStatusAction | null {
+  return findWorkStatus(statuses, id)?.action ?? null
 }
 
 // Children of the "Change status" submenu (sidebar and pane menus): one row per

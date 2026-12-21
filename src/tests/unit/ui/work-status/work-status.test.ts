@@ -5,7 +5,9 @@ import {
   resolveWorkStatuses,
   findWorkStatus,
   toggleCollapsedId,
-  workStatusCss
+  workStatusCss,
+  workStatusActionFor,
+  isWorkStatusAction
 } from '@views/work-status/work-status'
 
 const row = (id: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -131,5 +133,47 @@ describe('workStatusCss', () => {
     expect(css).toContain('.crtree-work-status-ok')
     expect(css).not.toContain('bad')
     expect(css).not.toContain('crtree-work-status-red')
+  })
+})
+
+describe('work status actions', () => {
+  it('keeps a valid action on parse', () => {
+    expect(parseWorkStatuses([row('done', { action: 'unload' })])).toEqual([
+      { id: 'done', title: 'DONE', color: '#112233', action: 'unload' }
+    ])
+  })
+
+  it('drops an unknown action but keeps the status row', () => {
+    const [kept] = parseWorkStatuses([row('done', { action: 'explode' })]) ?? []
+    expect(kept).toEqual({ id: 'done', title: 'DONE', color: '#112233' })
+    expect('action' in (kept ?? {})).toBe(false)
+  })
+
+  it('omits the action key entirely when the saved row has none', () => {
+    const [kept] = parseWorkStatuses([row('plain')]) ?? []
+    expect(Object.keys(kept ?? {})).toEqual(['id', 'title', 'color'])
+  })
+
+  it('keeps the action through a save and reload', () => {
+    const list = [{ id: 'done', title: 'Done', color: '#22c55e', action: 'close' as const }, { id: 'plain', title: 'Plain', color: '#111111' }]
+    const saved = JSON.parse(JSON.stringify(list.map((s) => ({ ...s }))))
+    expect(parseWorkStatuses(saved)).toEqual(list)
+  })
+
+  it('recognises only the three action values', () => {
+    expect(['unload', 'load', 'close'].every(isWorkStatusAction)).toBe(true)
+    expect(isWorkStatusAction('Unload')).toBe(false)
+    expect(isWorkStatusAction('')).toBe(false)
+    expect(isWorkStatusAction(null)).toBe(false)
+  })
+
+  it('returns the action of a status, or null when it has none or is unknown', () => {
+    const statuses = [
+      { id: 'done', title: 'Done', color: '#22c55e', action: 'unload' as const },
+      { id: 'plain', title: 'Plain', color: '#111111' }
+    ]
+    expect(workStatusActionFor(statuses, 'done')).toBe('unload')
+    expect(workStatusActionFor(statuses, 'plain')).toBeNull()
+    expect(workStatusActionFor(statuses, 'gone')).toBeNull()
   })
 })

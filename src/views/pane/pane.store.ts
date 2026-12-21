@@ -127,8 +127,8 @@ export function buildPaneMenu(
           children: changeStatusChildren(
             resolveWorkStatuses(settings.workStatuses),
             tab.markedStatus,
-            (id) => paneActions.setTabWorkStatus(tab.id, id),
-            () => paneActions.setTabWorkStatus(tab.id, null)
+            (id) => paneActions.changeTabWorkStatus(tab.id, id),
+            () => paneActions.changeTabWorkStatus(tab.id, null)
           )
         })
       }

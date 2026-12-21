@@ -16,6 +16,11 @@
   flex: 1;
   min-width: 0;
 }
+.work-status-row-action {
+  flex: none;
+  max-width: 140px;
+  height: 26px;
+}
 .work-status-row-button {
   flex: none;
   width: 26px;

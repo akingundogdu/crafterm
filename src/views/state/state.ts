@@ -279,6 +279,9 @@ export const paneActions = {
   markTaskTest: (_paneId: string) => {},
   // Hand-set a tab's work status (no ticket). Wired in main.ts to commands.ts.
   setTabWorkStatus: (_tabId: string, _status: TabWorkStatus | null) => {},
+  // "Change status" menu pick: sets the status and runs the target status's action.
+  // Wired in main.store.ts to commands.ts changeTabWorkStatus.
+  changeTabWorkStatus: (_tabId: string, _status: TabWorkStatus | null) => {},
   // Reactivate an archived session: rebuild its dormant layout (panes + PTYs) and
   // clear the archived status. Wired in main.ts (needs buildLayout).
   reactivateTab: (_tabId: string) => {},

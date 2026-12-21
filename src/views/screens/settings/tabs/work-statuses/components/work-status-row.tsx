@@ -1,6 +1,7 @@
 import { Component } from '@geajs/core'
 import './work-status-row.css'
 import type { WorkStatusRowProps } from './work-status-row.types'
+import { WORK_STATUS_ACTION_OPTIONS } from '../work-statuses-editor.store'
 
 // One configured work status: title input, colour picker, move up/down, delete. The
 // inputs are uncontrolled and seeded in onAfterRender (a `value=` binding would make gea
@@ -10,6 +11,7 @@ export default class WorkStatusRow extends Component {
   declare props: WorkStatusRowProps
   titleInput: HTMLInputElement | null = null
   colorInput: HTMLInputElement | null = null
+  actionSelect: HTMLSelectElement | null = null
 
   // Keystrokes inside the fields must not reach the app's global keybindings.
   private stop = (e: KeyboardEvent): void => {
@@ -25,9 +27,14 @@ export default class WorkStatusRow extends Component {
     if (this.colorInput) this.props.onColor(this.colorInput.value)
   }
 
+  private commitAction = (): void => {
+    if (this.actionSelect) this.props.onAction(this.actionSelect.value)
+  }
+
   onAfterRender(): void {
     if (this.titleInput) this.titleInput.value = this.props.title
     if (this.colorInput) this.colorInput.value = this.props.color
+    if (this.actionSelect) this.actionSelect.value = this.props.action ?? ''
   }
 
   template() {
@@ -49,6 +56,19 @@ export default class WorkStatusRow extends Component {
           onKeyDown={this.stop}
           onChange={this.commitTitle}
         />
+        <select
+          class="work-status-row-action"
+          title="Action when a terminal is moved to this status"
+          ref={this.actionSelect}
+          onKeyDown={this.stop}
+          onChange={this.commitAction}
+        >
+          {WORK_STATUS_ACTION_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
         <button class="work-status-row-button" type="button" title="Move up" onClick={() => this.props.onMove(-1)}>
           ↑
         </button>

@@ -16,7 +16,7 @@ import {
   newFolder,
   autoNameTab,
   setNodeGroup,
-  setTabWorkStatus,
+  changeTabWorkStatus,
   addEmptyPage
 } from '@views/commands/commands'
 import { showRunApps, showFeatureSetup, showRunCommand } from '@views/screens/pickers/project/project'
@@ -99,8 +99,8 @@ export function buildMenu(node: SidebarNode, ctx: MenuContext): ContextMenuItem[
       children: changeStatusChildren(
         resolveWorkStatuses(settings.workStatuses),
         node.markedStatus,
-        (id) => setTabWorkStatus(node.id, id),
-        () => setTabWorkStatus(node.id, null)
+        (id) => changeTabWorkStatus(node.id, id),
+        () => changeTabWorkStatus(node.id, null)
       )
     })
     // Cmd+click marks extra terminals; with more than one marked, show them tiled

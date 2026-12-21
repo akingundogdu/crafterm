@@ -6,7 +6,8 @@ import store, {
   moveWorkStatus,
   deleteWorkStatus,
   setWorkStatusTitle,
-  setWorkStatusColor
+  setWorkStatusColor,
+  setWorkStatusAction
 } from './work-statuses-editor.store'
 
 // Reactive list of the configured work statuses plus "+ Add status". It reads
@@ -25,8 +26,10 @@ class WorkStatusesList extends Component {
             id={s.id}
             title={s.title}
             color={s.color}
+            action={s.action}
             onTitle={(raw: string) => setWorkStatusTitle(s.id, raw)}
             onColor={(color: string) => setWorkStatusColor(s.id, color)}
+            onAction={(raw: string) => setWorkStatusAction(s.id, raw)}
             onMove={(delta: -1 | 1) => moveWorkStatus(idx, delta)}
             onDelete={() => deleteWorkStatus(s.id)}
           />
@@ -48,7 +51,7 @@ class WorkStatusesEditor extends Component {
         <div class="settings-subhead">Work statuses</div>
         <p class="work-statuses-hint">
           Tabs with a status are grouped in a section at the top of the sidebar, in this order. A status can be set by
-          hand from a tab's menu or come from its ticket.
+          hand from a tab's menu or come from its ticket. An action runs when you move a terminal to the status by hand.
         </p>
         <WorkStatusesList />
       </div>

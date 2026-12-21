@@ -162,6 +162,7 @@ import {
   openCodeEditor,
   contextFolderId,
   setTabWorkStatus,
+  changeTabWorkStatus,
   addEmptyPageToActiveTab,
   selectPageByOffset,
   selectPageByIndex
@@ -278,6 +279,7 @@ export function wirePaneActions(): void {
   paneActions.markTaskReview = (paneId) => markPaneTaskReview(paneId)
   paneActions.markTaskTest = (paneId) => markPaneTaskTest(paneId)
   paneActions.setTabWorkStatus = (tabId, status) => setTabWorkStatus(tabId, status)
+  paneActions.changeTabWorkStatus = (tabId, status) => changeTabWorkStatus(tabId, status)
   paneActions.reactivateTab = (tabId) => void loadDormantTab(tabId, { select: true })
   paneActions.loadPage = (tabId, pageId) => void loadDormantPage(tabId, pageId, { select: true })
   paneActions.addTabWithStatus = (statusId, claude) => void addTabWithStatus(statusId, claude)
