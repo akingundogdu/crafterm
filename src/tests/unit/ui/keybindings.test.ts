@@ -20,6 +20,21 @@ describe('comboFromEvent', () => {
     expect(comboFromEvent(ev({ metaKey: true, altKey: true, key: '†', code: 'KeyT' }))).toBe('cmd+alt+t')
     expect(comboFromEvent(ev({ metaKey: true, altKey: true, key: '¡', code: 'Digit1' }))).toBe('cmd+alt+1')
   })
+
+  it('keeps a shifted bracket a bracket (Shift turns it into a brace)', () => {
+    expect(comboFromEvent(ev({ metaKey: true, shiftKey: true, key: '}', code: 'BracketRight' }))).toBe('cmd+shift+]')
+    expect(comboFromEvent(ev({ metaKey: true, shiftKey: true, key: '{', code: 'BracketLeft' }))).toBe('cmd+shift+[')
+    expect(comboFromEvent(ev({ metaKey: true, key: ']', code: 'BracketRight' }))).toBe('cmd+]')
+  })
+
+  it('matches the default page shortcuts', () => {
+    const pageCombos = ['new-page', 'next-page', 'prev-page'].map((id) => effectiveCombo(id))
+    expect(pageCombos).toEqual([
+      comboFromEvent(ev({ metaKey: true, altKey: true, key: '˜', code: 'KeyN' })),
+      comboFromEvent(ev({ metaKey: true, shiftKey: true, key: '}', code: 'BracketRight' })),
+      comboFromEvent(ev({ metaKey: true, shiftKey: true, key: '{', code: 'BracketLeft' }))
+    ])
+  })
 })
 
 describe('comboLabel', () => {

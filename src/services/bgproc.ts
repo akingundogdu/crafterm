@@ -6,7 +6,7 @@ import { panes, state, requestSidebar, uid } from '@views/state/state'
 import { persistence } from '@repositories/persistence.service'
 import { createPane } from '@views/pane/pane'
 import { renderContent } from '@views/screens/content/content'
-import { allTabs, layoutContains, splitInLayout } from '@views/tree/tree'
+import { activatePageOfPane, findTabByPane, pageOfPane, singlePage, splitInLayout } from '@views/tree/tree'
 import type {
   WorktreeNode,
   ProjectNode,
@@ -140,8 +140,9 @@ export function removeProcess(stableId: string): void {
 export async function openProcessView(stableId: string): Promise<void> {
   const open = panes.get(stableId)
   if (open) {
-    const t = allTabs(state.tree).find((tt) => layoutContains(tt.root, stableId))
+    const t = findTabByPane(state.tree, stableId)
     if (t) {
+      activatePageOfPane(t, stableId)
       state.activeTabId = t.id
       state.activePaneId = stableId
       requestSidebar()
@@ -161,9 +162,11 @@ export async function openProcessView(stableId: string): Promise<void> {
 
   // Open as a split beside the active terminal — NOT a standalone Free tab.
   const activeId = state.activePaneId
-  const activeTab = activeId ? allTabs(state.tree).find((t) => layoutContains(t.root, activeId)) : null
-  if (activeTab && activeId) {
-    activeTab.root = splitInLayout(activeTab.root, activeId, id, 'row')
+  const activeTab = activeId ? findTabByPane(state.tree, activeId) : null
+  const activePageOfTab = activeTab && activeId ? pageOfPane(activeTab, activeId) : null
+  if (activeTab && activePageOfTab && activeId) {
+    activePageOfTab.root = splitInLayout(activePageOfTab.root, activeId, id, 'row')
+    activeTab.activePageId = activePageOfTab.id
     state.activeTabId = activeTab.id
     state.activePaneId = id
     requestSidebar()
@@ -179,7 +182,7 @@ export async function openProcessView(stableId: string): Promise<void> {
     titleLocked: true,
     color: null,
     pinned: false,
-    root: { type: 'leaf', paneId: id }
+    ...singlePage({ type: 'leaf', paneId: id })
   }
   found.holder.children.push(tab)
   state.activeTabId = tab.id

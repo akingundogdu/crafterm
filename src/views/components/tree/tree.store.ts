@@ -70,8 +70,9 @@ export function flattenSections(
       items.push({ kind: 'header', section })
     }
     walk(section.rows, 0, [])
-    if (hasHeader && num === before) {
-      items.splice(headerIndex, 1) // empty section → drop its header
+    // Empty section → drop its header. A collapsed section keeps it: its rows are hidden on purpose.
+    if (hasHeader && num === before && !section.collapsed) {
+      items.splice(headerIndex, 1)
       sectionById.delete(section.id)
     }
   }
@@ -86,12 +87,16 @@ export function flatSignature(items: FlatItem[]): string {
   const parts: string[] = []
   for (const it of items) {
     if (it.kind === 'header') {
-      parts.push('H|' + it.section.id + '|' + (it.section.label ?? '') + (it.section.group ? '|g' : ''))
+      parts.push(
+        'H|' + it.section.id + '|' + (it.section.label ?? '') + (it.section.group ? '|g' : '') + (it.section.collapsed ? '|c' : '')
+      )
       continue
     }
     const r = it.row
     const badges = (r.badges ?? []).map((b) => b.kind + (b.text ?? '') + (b.tone ?? '') + (b.pulse ? '!' : '')).join(',')
-    const detail = (r.detail ?? []).map((d) => d.id + (d.done ? '✓' : '') + d.label).join(',')
+    const detail = (r.detail ?? [])
+      .map((d) => d.id + (d.done ? '✓' : '') + (d.current ? '>' : '') + (d.dim ? '~' : '') + d.label)
+      .join(',')
     parts.push(
       [
         'R',

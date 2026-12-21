@@ -38,7 +38,12 @@ function renderMenu(
 export function showContextMenu(e: MouseEvent, items: ContextMenuItem[], color?: ColorOption): void {
   e.preventDefault()
   e.stopPropagation()
+  showContextMenuAt(e.clientX, e.clientY, items, color)
+}
+
+// Opens the menu at a screen point, for callers that have no mouse event to read it from.
+export function showContextMenuAt(x: number, y: number, items: ContextMenuItem[], color?: ColorOption): void {
   closeContextMenu()
-  renderMenu(items, 0, e.clientX, e.clientY, color)
+  renderMenu(items, 0, x, y, color)
   installOutsideHandler()
 }

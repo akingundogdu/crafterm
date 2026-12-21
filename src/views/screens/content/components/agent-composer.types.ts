@@ -3,20 +3,32 @@
 export type ComposerMode = 'local' | 'worktree'
 
 // What a "/" entry does when picked: switch the project, the plan/build mode, the
-// run mode, or toggle one of the ticket's labels.
-export type SlashKind = 'project' | 'plan' | 'build' | 'local' | 'worktree' | 'label'
+// run mode, toggle one of the ticket's labels, set the terminal's work status, or
+// toggle a PianoPal PM ticket instruction.
+export type SlashKind =
+  | 'project'
+  | 'plan'
+  | 'build'
+  | 'local'
+  | 'worktree'
+  | 'label'
+  | 'status'
+  | 'create-pm-ticket'
+  | 'pm-ticket'
 
 export interface SlashItem {
   id: string
   kind: SlashKind
-  // What the user types after the "/" — the project name, the label name, or the
-  // command word.
+  // What the user types after the "/" — the project name, the label or status name,
+  // or the command word.
   label: string
   // Secondary line: the project path, or what the command switches to.
   detail: string
   projectId?: string
   labelId?: string
-  // Label entries only: whether the label is currently on the ticket, so the menu
+  // Status entries only: the configured work status this entry sets.
+  statusId?: string
+  // Label, status and PM toggle entries: whether it is currently on, so the menu
   // can mark it and picking it reads as a toggle.
   isOn?: boolean
 }

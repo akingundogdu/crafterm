@@ -2,6 +2,9 @@ import { Component } from '@geajs/core'
 import './agent-composer.css'
 import ProjectSelect from '@views/components/project-select/project-select'
 import ComposerLabels from './composer-labels'
+import ComposerStatus from './composer-status'
+import ComposerPmTicket from './composer-pm-ticket'
+import ComposerModel from './composer-model'
 import ComposerAttachments from './composer-attachments'
 import { onComposerPaste } from './composer-attachments.store'
 import { focusWhenReady } from '@views/lib/focus'
@@ -198,6 +201,7 @@ class AgentComposer extends Component {
             </select>
           </span>
           <ComposerLabels />
+          <ComposerStatus />
         </div>
 
         <div class="agent-composer-box">
@@ -250,6 +254,7 @@ class AgentComposer extends Component {
               onKeyDown={this.onMetaKeyDown}
             />
           </div>
+          <ComposerPmTicket />
           <div class="agent-composer-toolbar">
             <div class="agent-composer-toggle">
               <button
@@ -265,6 +270,7 @@ class AgentComposer extends Component {
                 {PLAN_LABEL}
               </button>
             </div>
+            <ComposerModel />
             <span class="agent-composer-hint">{COMPOSER_HINT}</span>
           </div>
         </div>

@@ -9,11 +9,20 @@ const branchesAt = vi.fn()
 const newTab = vi.fn()
 const showSpotlight = vi.fn()
 const writePastedImage = vi.fn()
+const setTabWorkStatus = vi.fn()
 
 const projects: ProjectNode[] = []
 const tags: DailyPlanTag[] = []
 
-vi.mock('@views/state/spine', () => ({ state: { tree: [] } }))
+vi.mock('@views/state/spine', () => ({
+  state: { tree: [] },
+  settings: {
+    workStatuses: [
+      { id: 'now', title: 'Working on now', color: '#3b82f6' },
+      { id: 'review', title: 'Review', color: '#f2643a' }
+    ]
+  }
+}))
 vi.mock('@views/lib/uid', () => ({ uid: (prefix: string) => `${prefix}-1` }))
 vi.mock('@repositories', () => ({
   dailyTaskRepo: { upsert: (t: DailyPlanTask) => upsert(t) },
@@ -43,7 +52,10 @@ vi.mock('@services', () => ({
   gitService: { branchesAt: (cwd: string) => branchesAt(cwd) },
   fsService: { writePastedImage: (...args: unknown[]) => writePastedImage(...args) }
 }))
-vi.mock('@views/commands/commands', () => ({ newTab: () => newTab() }))
+vi.mock('@views/commands/commands', () => ({
+  newTab: () => newTab(),
+  setTabWorkStatus: (...args: unknown[]) => setTabWorkStatus(...args)
+}))
 vi.mock('@views/screens/spotlight/spotlight', () => ({ showSpotlight: (tab: string) => showSpotlight(tab) }))
 
 const { default: attachmentsStore } = await import(
@@ -66,8 +78,11 @@ const {
   setBranchDraft,
   resetTicketMeta,
   seedMetaInto,
-  liveSlug
+  liveSlug,
+  buildPmPreamble,
+  getPmTicketKeyDraft
 } = await import('@views/screens/content/components/agent-composer.store')
+const { settings } = await import('@views/state/spine')
 
 function project(id: string, name: string, prefix?: string): ProjectNode {
   return {
@@ -151,7 +166,10 @@ describe('AgentComposerStore', () => {
     })
     expect(openTaskInTerminal).toHaveBeenCalledWith(task, expect.any(Function), true, {
       base: 'develop',
-      isPlanMode: true
+      isPlanMode: true,
+      model: null,
+      effort: null,
+      isUltrathink: false
     })
   })
 
@@ -163,7 +181,10 @@ describe('AgentComposerStore', () => {
 
     expect(openTaskInTerminal).toHaveBeenCalledWith(expect.anything(), expect.any(Function), false, {
       base: store.baseBranch,
-      isPlanMode: false
+      isPlanMode: false,
+      model: null,
+      effort: null,
+      isUltrathink: false
     })
   })
 
@@ -591,5 +612,295 @@ describe('the composer labels', () => {
 
     expect(store.labelIds).toEqual(['t2'])
     expect(store.selectedLabels.map((t) => t.name)).toEqual(['design'])
+  })
+})
+
+const CREATE_PREAMBLE =
+  'Before you start: create a ticket for this work on the PianoPal PM board with the pianopal-pm tools. Call pm_list_projects and use the PM project that matches the Crafterm project "alpha" (/repos/alpha); if no project clearly matches, ask me which one before creating anything. Write the ticket title and description from the request below. Send an idempotencyKey. Reply with the new ticket key, then start the work.'
+const KEY_PREAMBLE =
+  'This work comes from PianoPal PM ticket PP-12. Before you start, read it with the pianopal-pm tools (pm_list_projects, then find it with pm_list_tasks or pm_get_task) and use its title, description and checklist as the requirements, together with the request below.'
+
+describe('buildPmPreamble', () => {
+  const alpha = { projectName: 'alpha', projectPath: '/repos/alpha' }
+
+  it('is empty when neither a create nor a key is set', () => {
+    expect(buildPmPreamble({ ...alpha, createTicket: false, ticketKey: '' })).toBe('')
+  })
+
+  it('asks for a new PM ticket, naming the Crafterm project and its path', () => {
+    expect(buildPmPreamble({ ...alpha, createTicket: true, ticketKey: '' })).toBe(CREATE_PREAMBLE)
+  })
+
+  it('reads an existing PM ticket by its key', () => {
+    expect(buildPmPreamble({ ...alpha, createTicket: false, ticketKey: 'PP-12' })).toBe(KEY_PREAMBLE)
+  })
+
+  it('lets an existing key win over the create request', () => {
+    const text = buildPmPreamble({ ...alpha, createTicket: true, ticketKey: 'PP-12' })
+    expect(text).toBe(KEY_PREAMBLE)
+    expect(text).not.toContain('create a ticket')
+  })
+
+  it('treats a whitespace-only key as no key', () => {
+    expect(buildPmPreamble({ ...alpha, createTicket: true, ticketKey: '   ' })).toBe(CREATE_PREAMBLE)
+    expect(buildPmPreamble({ ...alpha, createTicket: false, ticketKey: '   ' })).toBe('')
+  })
+
+  it('trims the key it writes into the instruction', () => {
+    expect(buildPmPreamble({ ...alpha, createTicket: false, ticketKey: '  PP-12 ' })).toBe(KEY_PREAMBLE)
+  })
+})
+
+describe('the work status and PM entries', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    projects.length = 0
+    tags.length = 0
+    store.clearLabels()
+    store.closeSlash()
+    store.projectId = null
+    store.mode = 'local'
+    store.isPlanMode = false
+    store.clearStatus()
+    store.isCreatePmTicket = false
+    store.isPmTicketMode = false
+    store.setPmTicketKey('')
+    setDraft('')
+    branchesAt.mockResolvedValue([])
+  })
+
+  it('lists one status entry per configured status, filtered by the query', () => {
+    expect(slashItemsFor('rev').map((i) => [i.kind, i.label])).toEqual([['status', 'Review']])
+    const all = slashItemsFor('').filter((i) => i.kind === 'status')
+    expect(all.map((i) => i.label)).toEqual(['Working on now', 'Review'])
+    expect(all[1]).toMatchObject({ statusId: 'review', detail: 'Mark the new terminal as Review', isOn: false })
+  })
+
+  it('marks the status already on the ticket', () => {
+    expect(slashItemsFor('review', [], { statusId: 'review' })[0]).toMatchObject({ statusId: 'review', isOn: true })
+  })
+
+  it('lists the PM entries and marks the ones switched on', () => {
+    expect(slashItemsFor('pm-ticket').map((i) => i.id)).toEqual(['pm-ticket', 'create-pm-ticket'])
+    expect(slashItemsFor('create-pm', [], { isCreatePmTicket: true })[0]).toMatchObject({
+      kind: 'create-pm-ticket',
+      detail: 'Open a PianoPal PM ticket before starting',
+      isOn: true
+    })
+    expect(slashItemsFor('pm-ticket', [], { isPmTicketMode: true })[0]).toMatchObject({ kind: 'pm-ticket', isOn: true })
+  })
+
+  it('picking a status from the "/" menu sets it and cuts the token out', () => {
+    const text = '/rev'
+    store.syncSlash(text, text.length)
+    const next = store.applySlash(slashItemsFor('rev')[0], text, text.length)
+    expect(store.statusId).toBe('review')
+    expect(next.text).toBe('')
+  })
+
+  it('picking the current status again clears it', () => {
+    store.setStatus('review')
+    store.setStatus('review')
+    expect(store.statusId).toBeNull()
+  })
+
+  it('picking another status replaces the current one', () => {
+    store.setStatus('review')
+    store.setStatus('now')
+    expect(store.statusId).toBe('now')
+    expect(store.selectedStatus).toMatchObject({ id: 'now', title: 'Working on now' })
+  })
+
+  it('ignores an id that is not configured', () => {
+    store.setStatus('gone')
+    expect(store.statusId).toBeNull()
+  })
+
+  it('reads a stored status as no status once it is no longer configured', () => {
+    const saved = settings.workStatuses
+    try {
+      store.setStatus('review')
+      settings.workStatuses = [{ id: 'now', title: 'Working on now', color: '#3b82f6' }]
+      expect(store.selectedStatus).toBeNull()
+    } finally {
+      settings.workStatuses = saved
+    }
+  })
+
+  it('sets the chosen status on the tab the ticket opened, and resets it after filing', async () => {
+    projects.push(project('p1', 'alpha', 'ALP'))
+    await store.refresh()
+    openTaskInTerminal.mockResolvedValue('tab-7')
+    store.setStatus('review')
+
+    await store.submit('fix the header')
+
+    expect(setTabWorkStatus).toHaveBeenCalledWith('tab-7', 'review')
+    expect(store.statusId).toBeNull()
+  })
+
+  it('does not set a status when no tab was opened', async () => {
+    projects.push(project('p1', 'alpha', 'ALP'))
+    await store.refresh()
+    openTaskInTerminal.mockResolvedValue(null)
+    store.setStatus('review')
+
+    await store.submit('fix the header')
+
+    expect(setTabWorkStatus).not.toHaveBeenCalled()
+  })
+
+  it('tracks whether the PM key holds a non-blank key, and empties the key when its input is switched off', () => {
+    store.togglePmTicketMode()
+    store.setPmTicketKey('   ')
+    expect(store.hasPmTicketKey).toBe(false)
+    store.setPmTicketKey('PP-12')
+    expect(store.hasPmTicketKey).toBe(true)
+    expect(getPmTicketKeyDraft()).toBe('PP-12')
+
+    store.togglePmTicketMode()
+    expect(store.isPmTicketMode).toBe(false)
+    expect(store.hasPmTicketKey).toBe(false)
+    expect(getPmTicketKeyDraft()).toBe('')
+  })
+
+  it('adds the create instruction to the prompt, not to the ticket', async () => {
+    projects.push(project('p1', 'alpha', 'ALP'))
+    await store.refresh()
+    openTaskInTerminal.mockResolvedValue('tab-1')
+    store.toggleCreatePmTicket()
+
+    await store.submit('fix the header')
+
+    const task = upsert.mock.calls[0][0] as DailyPlanTask
+    expect(task.title).toBe('fix the header')
+    expect(task.description).toBeUndefined()
+    expect(openTaskInTerminal.mock.calls[0][3]).toMatchObject({ promptPreamble: CREATE_PREAMBLE })
+  })
+
+  it('sends the key instruction, and the key wins over the create request', async () => {
+    projects.push(project('p1', 'alpha', 'ALP'))
+    await store.refresh()
+    openTaskInTerminal.mockResolvedValue('tab-1')
+    store.toggleCreatePmTicket()
+    store.togglePmTicketMode()
+    store.setPmTicketKey('PP-12')
+
+    await store.submit('fix the header')
+
+    expect(openTaskInTerminal.mock.calls[0][3]).toMatchObject({ promptPreamble: KEY_PREAMBLE })
+  })
+
+  it('adds no instruction when no PM choice is set', async () => {
+    projects.push(project('p1', 'alpha', 'ALP'))
+    await store.refresh()
+    openTaskInTerminal.mockResolvedValue('tab-1')
+
+    await store.submit('fix the header')
+
+    expect(openTaskInTerminal.mock.calls[0][3].promptPreamble).toBeUndefined()
+  })
+
+  it('resets the PM choices once the ticket is filed', async () => {
+    projects.push(project('p1', 'alpha', 'ALP'))
+    await store.refresh()
+    openTaskInTerminal.mockResolvedValue('tab-1')
+    store.toggleCreatePmTicket()
+    store.togglePmTicketMode()
+    store.setPmTicketKey('PP-12')
+
+    await store.submit('fix the header')
+
+    expect(store.isCreatePmTicket).toBe(false)
+    expect(store.isPmTicketMode).toBe(false)
+    expect(store.hasPmTicketKey).toBe(false)
+    expect(getPmTicketKeyDraft()).toBe('')
+  })
+})
+
+describe('the model, effort and ultrathink picks', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    projects.length = 0
+    branchesAt.mockResolvedValue([])
+    promptConfirm.mockResolvedValue(true)
+    setDraft('')
+    resetTicketMeta()
+    store.projectId = null
+    store.branches = []
+    store.setModel(null)
+    store.setEffort(null)
+    store.isUltrathink = false
+    projects.push(project('p1', 'alpha', 'ALP'))
+    await store.refresh()
+  })
+
+  it('starts on Claude defaults with ultrathink off', () => {
+    expect(store.model).toBeNull()
+    expect(store.effort).toBeNull()
+    expect(store.isUltrathink).toBe(false)
+  })
+
+  it('passes the picks to the terminal launch', async () => {
+    store.setModel('opus')
+    store.setEffort('max')
+    store.toggleUltrathink()
+
+    await store.submit('fix the header')
+
+    expect(openTaskInTerminal).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Function),
+      false,
+      expect.objectContaining({ model: 'opus', effort: 'max', isUltrathink: true })
+    )
+  })
+
+  it('resets the effort to Default when the new model does not accept it', () => {
+    store.setModel('opus')
+    store.setEffort('max')
+
+    store.setModel('sonnet')
+
+    expect(store.model).toBe('sonnet')
+    expect(store.effort).toBeNull()
+  })
+
+  it('keeps the effort when the new model accepts it', () => {
+    store.setModel('opus')
+    store.setEffort('max')
+
+    store.setModel('fable')
+
+    expect(store.effort).toBe('max')
+  })
+
+  it('ignores an effort the current model does not accept', () => {
+    store.setModel('haiku')
+
+    store.setEffort('max')
+
+    expect(store.effort).toBeNull()
+  })
+
+  it('returns the effort to Default', () => {
+    store.setModel('opus')
+    store.setEffort('high')
+
+    store.setEffort(null)
+
+    expect(store.effort).toBeNull()
+  })
+
+  it('keeps the picks across submits', async () => {
+    store.setModel('opus')
+    store.setEffort('high')
+    store.toggleUltrathink()
+
+    await store.submit('fix the header')
+
+    expect(store.model).toBe('opus')
+    expect(store.effort).toBe('high')
+    expect(store.isUltrathink).toBe(true)
   })
 })

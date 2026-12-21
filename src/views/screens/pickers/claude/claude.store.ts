@@ -1,5 +1,6 @@
 import { state, panes } from '@views/state/spine'
-import { allTabs, panesInLayout, ancestorFolders } from '../lib/tree'
+import { allTabs, ancestorFolders } from '../lib/tree'
+import { tabPaneIds } from '@views/tree/tree'
 import { paneStatus } from '@views/pane/pane'
 import { selectPane, openTerminalRunning, resumeClaudeSession } from '@views/commands/commands'
 import { claudeService, zshService } from '@services'
@@ -12,7 +13,7 @@ export function collectSessions(): ClaudeSession[] {
   for (const tab of allTabs(state.tree)) {
     const trail = ancestorFolders(state.tree, tab.id)
     const group = trail && trail.length ? trail.map((f) => f.name).join(' / ') : ''
-    for (const pid of panesInLayout(tab.root)) {
+    for (const pid of tabPaneIds(tab)) {
       const p = panes.get(pid)
       if (p?.claude) {
         sessions.push({ paneId: pid, title: tab.title, group, status: paneStatus(p), cwd: p.cwd, branch: p.branch })

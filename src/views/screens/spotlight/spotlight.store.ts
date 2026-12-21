@@ -14,7 +14,7 @@ import {
   newClaudeTab
 } from '@views/commands/commands'
 import { flattenProjects, findProjectById } from '@views/catalog/catalog'
-import { allTabs, panesInLayout, ancestorFolders } from '@views/tree/tree'
+import { allTabs, ancestorFolders, tabPaneIds } from '@views/tree/tree'
 import { KEYBINDINGS, effectiveCombo, comboLabel, comboFromEvent } from '@views/keybindings/keybindings'
 import { showDailyPlanModal } from '@views/screens/daily-plan/daily-plan.entry'
 import { openReminderForm } from '@views/screens/reminders/components/reminder-form.open'
@@ -50,7 +50,7 @@ export function buildClaude(): SpotEntry[] {
   for (const tab of allTabs(state.tree)) {
     const trail = ancestorFolders(state.tree, tab.id)
     const group = trail && trail.length ? trail.map((f) => f.name).join(' / ') : ''
-    for (const pid of panesInLayout(tab.root)) {
+    for (const pid of tabPaneIds(tab)) {
       const p = panes.get(pid)
       if (!p?.claude) continue
       out.push({

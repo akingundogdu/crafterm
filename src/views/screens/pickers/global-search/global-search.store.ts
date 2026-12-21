@@ -1,11 +1,13 @@
 import { Store } from '@geajs/core'
 import { state, panes } from '@views/state/spine'
 import { flattenProjects } from '@views/catalog/catalog'
-import { allTabs, panesInLayout } from '../lib/tree'
+import { allTabs, findTabByPane, pageOfPane } from '@views/tree/tree'
+import type { SidebarNode } from '@views/types/types'
 import { buildPaneMenu } from '@views/pane/pane'
 import {
   splitProjectRight,
   selectPane,
+  selectPage,
   openLink,
   openMarkdownFile,
   openNote
@@ -74,13 +76,16 @@ export async function buildGlobalSearchIndex(): Promise<GsEntry[]> {
       }
     }
   }
-  // open panes
+  // tab pages
+  out.push(...pageEntries(state.tree))
+  // open panes (with their page title when the tab has more than one page)
   for (const pane of panes.values()) {
-    const tab = allTabs(state.tree).find((t) => panesInLayout(t.root).includes(pane.id))
+    const tab = findTabByPane(state.tree, pane.id)
+    const page = tab && tab.pages.length > 1 ? pageOfPane(tab, pane.id) : null
     out.push({
       source: 'pane',
       label: pane.title || 'terminal',
-      detail: [tab?.title, pane.cwd, pane.branch].filter(Boolean).join(' · '),
+      detail: [tab?.title, page?.title, pane.cwd, pane.branch].filter(Boolean).join(' · '),
       open: () => selectPane(pane.id)
     })
   }
@@ -149,7 +154,32 @@ export async function buildGlobalSearchIndex(): Promise<GsEntry[]> {
     const paneTitle = panes.get(apid)?.title || 'terminal'
     for (const e of buildPaneMenu(apid)) {
       if (e.kind === 'label') continue
+      if (e.kind === 'submenu') {
+        // A submenu has no action of its own: each child is searchable under its parent.
+        for (const child of e.children) {
+          if (child.run) out.push({ source: 'pane-action', label: `${e.label}: ${child.label}`, detail: paneTitle, open: child.run })
+        }
+        continue
+      }
       out.push({ source: 'pane-action', label: e.label, detail: paneTitle, open: e.run })
+    }
+  }
+  return out
+}
+
+// One entry per page of every tab with more than one page (loaded or not; an
+// unloaded page loads when picked). Archived tabs are left out.
+export function pageEntries(tree: SidebarNode[]): GsEntry[] {
+  const out: GsEntry[] = []
+  for (const tab of allTabs(tree)) {
+    if (tab.status === 'archived' || tab.pages.length < 2) continue
+    for (const page of tab.pages) {
+      out.push({
+        source: 'page',
+        label: page.title,
+        detail: [tab.title, page.unloaded ? 'unloaded' : ''].filter(Boolean).join(' · '),
+        open: () => selectPage(tab.id, page.id)
+      })
     }
   }
   return out
@@ -159,6 +189,7 @@ export const SOURCE_LABEL: Record<GsEntry['source'], string> = {
   project: 'PROJECT',
   feature: 'FEATURE',
   pane: 'PANE',
+  page: 'PAGE',
   notebook: 'NOTE',
   bookmark: 'BOOKMARK',
   plan: 'PLAN',

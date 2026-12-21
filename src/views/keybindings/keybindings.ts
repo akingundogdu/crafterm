@@ -39,6 +39,9 @@ export const KEYBINDINGS: KeyAction[] = [
   { id: 'spotlight-accounts', label: 'Spotlight: Accounts', default: '' },
   { id: 'cycle-next', label: 'Next pane', default: 'cmd+]' },
   { id: 'cycle-prev', label: 'Previous pane', default: 'cmd+[' },
+  { id: 'new-page', label: 'New page in this tab', default: 'cmd+alt+n' },
+  { id: 'next-page', label: 'Next page', default: 'cmd+shift+]' },
+  { id: 'prev-page', label: 'Previous page', default: 'cmd+shift+[' },
   { id: 'equalize', label: 'Distribute panes evenly', default: 'cmd+shift+e' },
   { id: 'settings', label: 'Open settings', default: 'cmd+,' },
   { id: 'improve', label: 'Open Improve Crafterm', default: 'cmd+shift+l' },
@@ -74,7 +77,9 @@ export function isModifierKey(key: string): boolean {
 
 // Canonical combo string from a keydown event (only meaningful with Cmd held).
 // macOS remaps `e.key` when Option is held (e.g. Option+T → "†"); fall back to
-// `e.code` (KeyT/Digit1/…) so Cmd+Alt+letter bindings stay layout-stable.
+// `e.code` (KeyT/Digit1/…) so Cmd+Alt+letter bindings stay layout-stable. Shift
+// turns a bracket into a brace (`]` → `}`), so a shifted bracket is read from
+// `e.code` too and stays `[` / `]`.
 export function comboFromEvent(e: KeyboardEvent): string {
   if (!e.metaKey) return ''
   const parts = ['cmd']
@@ -86,6 +91,8 @@ export function comboFromEvent(e: KeyboardEvent): string {
     if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3).toLowerCase()
     else if (/^Digit[0-9]$/.test(e.code)) key = e.code.slice(5)
   }
+  if (e.shiftKey && e.code === 'BracketLeft') key = '['
+  else if (e.shiftKey && e.code === 'BracketRight') key = ']'
   parts.push(key)
   return parts.join('+')
 }

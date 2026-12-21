@@ -7,6 +7,7 @@ import { dailyTaskRepo } from '@repositories'
 import { promptConfirm } from '@views/components/dialog/confirm'
 import { findProjectById } from '@views/catalog/catalog'
 import { openClaudeWithPrompt, createWorktreeInTerminal } from '@views/commands/commands'
+import type { ClaudeEffort, ClaudeModel } from '@views/lib/claude-launch'
 import { createOverlay } from '@views/components/overlay/overlay'
 import {
   todayKey,
@@ -81,12 +82,24 @@ export function showTaskForm(
 
 // Open a Claude terminal in the task's project, seeded with title + description and
 // titled by the issue key. Warns (and aborts) when no project / prefix is set.
+// `promptPreamble` (optional) is put in front of the seeded prompt only; the task
+// itself never carries it. `model` / `effort` (optional, null or absent = Claude's
+// default) become the session's `--model` / `--effort` flags. `isUltrathink` (default
+// on) controls the "ultrathink " prefix. Resolves to the id of the tab that was opened,
+// or null when nothing was opened.
 export async function openTaskInTerminal(
   task: DailyPlanTask,
   onChange: () => void,
   useWorktree = false,
-  opts: { base?: string; isPlanMode?: boolean } = {}
-): Promise<void> {
+  opts: {
+    base?: string
+    isPlanMode?: boolean
+    promptPreamble?: string
+    model?: ClaudeModel | null
+    effort?: ClaudeEffort | null
+    isUltrathink?: boolean
+  } = {}
+): Promise<string | null> {
   const project = task.projectId ? findProjectById(state.tree, task.projectId) : null
   if (!project) {
     await promptConfirm({
@@ -94,7 +107,7 @@ export async function openTaskInTerminal(
       message: UITexts.DailyPlan.noProject.message,
       confirmText: UITexts.DailyPlan.ok
     })
-    return
+    return null
   }
   const key = assignIssueKey(task)
   if (!key) {
@@ -103,11 +116,14 @@ export async function openTaskInTerminal(
       message: UITexts.DailyPlan.noIssueKey.message(project.name),
       confirmText: UITexts.DailyPlan.ok
     })
-    return
+    return null
   }
   const desc = task.description?.trim()
-  // Prefix "ultrathink " by default so the Claude session reasons deeply (todo12).
-  const prompt = `ultrathink ${key} ${task.title}${desc ? `\n\n${desc}` : ''}`
+  // "ultrathink " prefix so the Claude session reasons deeply (todo12). On by default;
+  // the composer turns it off unless the user asks for it.
+  const isUltrathink = opts.isUltrathink ?? true
+  const body = `${isUltrathink ? 'ultrathink ' : ''}${key} ${task.title}${desc ? `\n\n${desc}` : ''}`
+  const prompt = opts.promptPreamble ? `${opts.promptPreamble}\n\n${body}` : body
   let parentId: string | null = project.id
   let cwd = project.path
 
@@ -119,7 +135,7 @@ export async function openTaskInTerminal(
     // worktree (the branch, KEY[-slug]) so the sidebar reads as one unit; Claude's
     // /rename can retitle it later. Auto-assigned to this task (todo50).
     const branch = worktreeBranchForTask(task, key)
-    await createWorktreeInTerminal({
+    const outcome = await createWorktreeInTerminal({
       project,
       repoRoot: project.path,
       branch,
@@ -130,16 +146,21 @@ export async function openTaskInTerminal(
       titleLocked: true,
       claudePrompt: prompt,
       isPlanMode: opts.isPlanMode,
+      model: opts.model,
+      effort: opts.effort,
       dailyTaskId: task.id,
       // The session is live as soon as the terminal is up; don't make the ticket
       // wait out git + the setup scripts to move to In Progress.
       onTerminalOpened: () => startWork(task, onChange)
     })
-    return
+    return outcome.tabId
   }
 
   startWork(task, onChange)
-  await openClaudeWithPrompt(parentId, cwd, prompt, task.title, task.id, opts.isPlanMode)
+  return openClaudeWithPrompt(parentId, cwd, prompt, task.title, task.id, opts.isPlanMode, {
+    model: opts.model,
+    effort: opts.effort
+  })
 }
 
 // Work is actually starting: move the ticket to In Progress (unless already done).

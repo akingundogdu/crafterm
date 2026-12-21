@@ -43,7 +43,8 @@ vi.mock('@views/screens/pickers/claude/claude', () => ({
 const { tabPoppedOut, makeDockTabClick } = await import('@views/screens/sidebar/sidebar.store')
 const { badgeClass } = await import('@views/components/tree/components/tree-row.store')
 
-const tab = (root: LayoutNode): TabNode => ({ kind: 'tab', id: 't1', root }) as TabNode
+const tab = (root: LayoutNode): TabNode =>
+  ({ kind: 'tab', id: 't1', pages: [{ id: 'pg1', title: 'Page 1', root }], activePageId: 'pg1' }) as TabNode
 const leaf = (paneId: string): LayoutNode => ({ type: 'leaf', paneId })
 
 // A terminal row in the sidebar carries a pop-out mark while any of its panes

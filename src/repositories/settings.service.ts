@@ -26,6 +26,9 @@ import { setMeetingNotes } from '@models/meeting-note'
 import { setDailyPlan } from '@models/daily-plan'
 import { setDbTree } from '@models/db-tree'
 import { persistence } from './persistence.service'
+import { parseWorkStatuses } from '@views/work-status/work-status'
+import { parseLazyLoad } from '@views/lazy-load/lazy-load'
+import { parseSessionCommand } from '@views/session-command/session-command'
 import { normalizeWorktreeScripts } from '@services/domain/worktree-command'
 import { reminderSchema } from '@models/reminder'
 import { bookmarkSchema } from '@models/bookmark'
@@ -74,9 +77,22 @@ export function loadSettings(saved: SavedState): void {
       collapsed: saved.sidebar.collapsed ?? settings.sidebar.collapsed,
       details: { ...settings.sidebar.details, ...(saved.sidebar.details ?? {}) },
       groupByRecency: saved.sidebar.groupByRecency ?? settings.sidebar.groupByRecency,
-      newTree: saved.sidebar.newTree ?? settings.sidebar.newTree
+      newTree: saved.sidebar.newTree ?? settings.sidebar.newTree,
+      collapsedStatuses: Array.isArray(saved.sidebar.collapsedStatuses)
+        ? saved.sidebar.collapsedStatuses.filter((x): x is string => typeof x === 'string')
+        : settings.sidebar.collapsedStatuses
     }
   }
+  // Work statuses: a missing/non-array list keeps the defaults; malformed rows drop.
+  const savedStatuses = parseWorkStatuses(saved.workStatuses)
+  if (savedStatuses) {
+    if (Array.isArray(saved.workStatuses) && savedStatuses.length !== saved.workStatuses.length) {
+      console.warn(`[settings] dropped ${saved.workStatuses.length - savedStatuses.length} invalid work-status row(s) on load`)
+    }
+    settings.workStatuses = savedStatuses
+  }
+  if (saved.lazyLoad) settings.lazyLoad = parseLazyLoad(saved.lazyLoad)
+  if (saved.sessionCommand) settings.sessionCommand = parseSessionCommand(saved.sessionCommand)
   if (saved.customTheme) settings.customTheme = saved.customTheme
   if (saved.bgColor) settings.bgColor = saved.bgColor
   if (typeof saved.sidebarSelectedColor === 'string' && saved.sidebarSelectedColor)

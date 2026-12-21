@@ -46,7 +46,8 @@ const tab = (id: string, pinned = false): TabNode => ({
   titleLocked: false,
   color: null,
   pinned,
-  root: { type: 'leaf', paneId: 'p-' + id }
+  pages: [{ id: id + '-pg', title: 'Page 1', root: { type: 'leaf', paneId: 'p-' + id } }],
+  activePageId: id + '-pg'
 })
 
 const worktree = (id: string, children: SidebarNode[]): WorktreeNode => ({

@@ -76,3 +76,28 @@ describe('tree flatten', () => {
     expect(store.flat.length).toBe(1)
   })
 })
+
+describe('collapsible sections', () => {
+  it('keeps the header of a collapsed section that has no rows', () => {
+    const sections: TreeSectionData[] = [
+      { id: 's', label: 'Review', key: 'review', collapsible: true, collapsed: true, rows: [] }
+    ]
+    const items = flatten(sections)
+    expect(items.map((i) => i.kind)).toEqual(['header'])
+  })
+
+  it('still drops an empty expanded section header', () => {
+    const sections: TreeSectionData[] = [
+      { id: 's', label: 'Review', key: 'review', collapsible: true, collapsed: false, rows: [] }
+    ]
+    expect(flatten(sections)).toEqual([])
+  })
+
+  it('reports a collapsed header as a visible item with its section', () => {
+    const sections: TreeSectionData[] = [
+      { id: 's', label: 'Testing', key: 'test', collapsible: true, collapsed: true, color: '#22c55e', rows: [] }
+    ]
+    const [header] = flatten(sections)
+    expect(header.kind === 'header' && header.section.key).toBe('test')
+  })
+})

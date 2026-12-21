@@ -25,6 +25,7 @@ import { IosWorktree } from './ios-worktree.texts'
 import { Components } from './components.texts'
 import { Terminal } from './terminal.texts'
 import { Resources } from './resources.texts'
+import { Pages } from './pages.texts'
 
 export const UITexts = {
   Settings,
@@ -49,5 +50,6 @@ export const UITexts = {
   IosWorktree,
   Components,
   Terminal,
-  Resources
+  Resources,
+  Pages
 } as const

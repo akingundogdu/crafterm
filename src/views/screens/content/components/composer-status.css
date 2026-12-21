@@ -1,0 +1,45 @@
+/* Work status chip in the composer's context row. Sized in `em` like the rest of the
+   composer, so zooming the start screen scales it too. */
+.composer-status {
+  display: flex;
+  align-items: center;
+}
+.composer-status:empty {
+  display: none;
+}
+.composer-status-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  max-width: 14em;
+  padding: 0.15em 0.4em 0.15em 0.5em;
+  border: 1px solid var(--border);
+  border-radius: 0.4em;
+  color: var(--text);
+  font-size: 0.85em;
+}
+.composer-status-dot {
+  flex: none;
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+}
+.composer-status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-status-clear {
+  flex: none;
+  padding: 0 0.2em;
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  font-family: inherit;
+  font-size: 1em;
+  line-height: 1;
+  cursor: pointer;
+}
+.composer-status-clear:hover {
+  color: var(--text);
+}

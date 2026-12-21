@@ -40,6 +40,17 @@ export const claudeSessionMapDir = (): string => join(stateDir(), 'claude-sessio
 // can flash while nobody is looking at it.
 export const claudeWaitingDir = (): string => join(stateDir(), 'claude-waiting')
 
+// Latest Claude statusline JSON per pane. The statusline bridge (installed as the
+// statusLine command in ~/.claude/settings.json) writes <stateDir>/claude-ctx/
+// <CRAFTERM_PANE_ID>.json on every refresh; the sidebar reads it for context usage.
+export const claudeCtxDir = (): string => join(stateDir(), 'claude-ctx')
+
+// The statusline bridge script, its saved previous command and backup live here.
+export const statuslineBinDir = (): string => join(stateDir(), 'bin')
+
+// The user's Claude Code settings file, where the statusLine command is configured.
+export const claudeSettingsPath = (): string => join(homedir(), '.claude', 'settings.json')
+
 // Notebook tree root: a free-form folder/.md tree under <stateDir>/notebooks.
 export const notebooksDir = (): string => join(stateDir(), 'notebooks')
 

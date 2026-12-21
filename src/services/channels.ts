@@ -34,6 +34,11 @@ import type {
   ClaudeRealUsageOptions,
   ClaudeLastModel
 } from './claude/claude.types'
+import type {
+  StatuslineSnapshot,
+  StatuslineStatus,
+  StatuslineResult
+} from './statusline/statusline.types'
 import type { NbNode } from './notebook/notebook.types'
 import type { PlanForBranch, PlanScanEntry } from './plans/plans.types'
 import type { DbConfig, DbObjects, DbColumns, DbResult } from './db/db.types'
@@ -154,6 +159,13 @@ export const Channel = {
     UsageSummary: 'claude:usageSummary',
     RealUsage: 'claude:realUsage',
     LastModel: 'claude:lastModel'
+  },
+  Statusline: {
+    Status: 'statusline:status',
+    Install: 'statusline:install',
+    Uninstall: 'statusline:uninstall',
+    Read: 'statusline:read',
+    Remove: 'statusline:remove'
   },
   Notebook: {
     Tree: 'notebook:tree',
@@ -389,6 +401,13 @@ export const channels = {
   [Channel.Claude.UsageSummary]: rpc<void, ClaudeUsageSummary>(),
   [Channel.Claude.RealUsage]: rpc<ClaudeRealUsageOptions, ClaudeRealUsage>(),
   [Channel.Claude.LastModel]: rpc<void, ClaudeLastModel | null>(),
+
+  // ── statusline (Claude statusline bridge: context usage per pane) ──
+  [Channel.Statusline.Status]: rpc<void, StatuslineStatus>(),
+  [Channel.Statusline.Install]: rpc<void, StatuslineResult>(),
+  [Channel.Statusline.Uninstall]: rpc<void, StatuslineResult>(),
+  [Channel.Statusline.Read]: rpc<{ stableIds: string[] }, Record<string, StatuslineSnapshot>>(),
+  [Channel.Statusline.Remove]: msg<{ stableId: string }>(),
 
   // ── notebook ──
   [Channel.Notebook.Tree]: rpc<void, NbNode[]>(),

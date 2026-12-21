@@ -26,7 +26,7 @@ export function onPaneTitle(pane: Pane, raw: string): void {
 export function mirrorPaneTitleToTab(pane: Pane): void {
   const tab = findTabByPane(state.tree, pane.id)
   if (tab && !tab.titleLocked) {
-    const firstPaneTitle = panes.get(firstPaneId(tab.root))?.title
+    const firstPaneTitle = panes.get(firstPaneId(tab.pages[0].root))?.title
     if (firstPaneTitle) tab.title = firstPaneTitle
   }
 }
@@ -39,7 +39,7 @@ export function mirrorPaneTitleToTab(pane: Pane): void {
 // title (and the restart that replays them).
 export function applyPaneRenameToTab(pane: Pane): void {
   const tab = findTabByPane(state.tree, pane.id)
-  if (!tab || firstPaneId(tab.root) !== pane.id || !pane.title) return
+  if (!tab || firstPaneId(tab.pages[0].root) !== pane.id || !pane.title) return
   tab.title = pane.title
   tab.titleLocked = true
 }
@@ -51,7 +51,7 @@ export function applyPaneRenameToTab(pane: Pane): void {
 export function unlockTitlesForSessionRename(pane: Pane): void {
   pane.titleLocked = false
   const tab = findTabByPane(state.tree, pane.id)
-  if (tab && firstPaneId(tab.root) === pane.id) tab.titleLocked = false
+  if (tab && firstPaneId(tab.pages[0].root) === pane.id) tab.titleLocked = false
 }
 
 function firstPaneId(node: LayoutNode): string {

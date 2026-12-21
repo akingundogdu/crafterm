@@ -1,9 +1,13 @@
-import type { Dir, LayoutNode } from '@views/types/types'
+import type { Dir, LayoutNode, TabNode } from '@views/types/types'
 import { state, poppedOut } from '@views/state/spine'
 import { persistence } from '@repositories/persistence.service'
 import {
+  activePage,
+  activeRoot,
   findTab,
   firstPaneOf,
+  isTabUnloaded,
+  tabHasPane,
   layoutContains,
   splitInLayout,
   movePaneInLayout,
@@ -12,10 +16,11 @@ import {
 } from '@views/tree/tree'
 import { terminalService } from '@services'
 
-// Each tab's layout lives in its own container that stays in the DOM; switching
-// tabs only flips `display`, so panes are never detached/reattached. A container
-// is rebuilt only when its tab's layout structure or split sizes actually change.
-export const tabContainers = new Map<string, { el: HTMLElement; sig: string }>()
+// Each tab page's layout lives in its own container (keyed by page id) that stays
+// in the DOM; switching tabs or pages only flips `display`, so panes are never
+// detached/reattached. A container is rebuilt only when its page's layout structure
+// or split sizes actually change.
+export const pageContainers = new Map<string, { el: HTMLElement; sig: string }>()
 
 // A structural fingerprint of a layout: pane ids, split directions and sizes.
 // Same signature ⇒ the DOM is already correct, so we skip the rebuild.
@@ -44,8 +49,9 @@ export function isFullyPoppedOut(node: LayoutNode): boolean {
 // then persist.
 export function persistResizedLayout(): void {
   const tab = state.activeTabId ? findTab(state.tree, state.activeTabId) : null
-  const entry = tab ? tabContainers.get(tab.id) : null
-  if (tab && entry) entry.sig = layoutSig(tab.root)
+  const page = tab ? activePage(tab) : null
+  const entry = page ? pageContainers.get(page.id) : null
+  if (page && entry) entry.sig = layoutSig(page.root)
   persistence.save()
 }
 
@@ -84,9 +90,10 @@ export function isTabTiled(tabId: string): boolean {
   return isSideBySide() && sideBySideTabIds.includes(tabId)
 }
 
-// The pane a tab contributes as its tile: the first one of its layout.
+// The pane a tab contributes as its tile: the first one of its active page.
 function tilePaneOf(tabId: string): string | null {
-  return firstPaneOf(findTab(state.tree, tabId)?.root)
+  const tab = findTab(state.tree, tabId)
+  return tab ? firstPaneOf(activeRoot(tab)) : null
 }
 
 // One equal-width row of leaves — the layout every view starts from.
@@ -149,13 +156,13 @@ export function moveSideBySidePane(dragId: string, targetId: string, dir: Dir, b
 // down to a single tile the view ends and that terminal is shown on its own.
 export function pruneSideBySide(): void {
   if (!sideBySideTabIds.length) return
-  const liveRoots = new Map<string, LayoutNode>()
+  const liveTabs = new Map<string, TabNode>()
   for (const id of sideBySideTabIds) {
     const tab = findTab(state.tree, id)
-    if (tab && tab.status !== 'archived') liveRoots.set(id, tab.root)
+    if (tab && tab.status !== 'archived' && !isTabUnloaded(tab)) liveTabs.set(id, tab)
   }
   const ownerOf = (paneId: string): string | null => {
-    for (const [id, root] of liveRoots) if (layoutContains(root, paneId)) return id
+    for (const [id, tab] of liveTabs) if (tabHasPane(tab, paneId)) return id
     return null
   }
   let root = sideBySideRoot
@@ -183,11 +190,11 @@ export function pruneSideBySide(): void {
 }
 
 // Leaving the view: the borrowed pane elements went back to the tiled container, so
-// every tab container has to be rebuilt from its layout — their cached signatures
+// every page container has to be rebuilt from its layout — their cached signatures
 // would otherwise say "already correct" and leave the panes behind.
 export function exitSideBySide(): void {
   if (!sideBySideTabIds.length) return
   sideBySideTabIds = []
   sideBySideRoot = null
-  for (const entry of tabContainers.values()) entry.sig = ''
+  for (const entry of pageContainers.values()) entry.sig = ''
 }

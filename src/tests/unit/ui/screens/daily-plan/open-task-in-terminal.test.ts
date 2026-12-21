@@ -128,7 +128,8 @@ describe('openTaskInTerminal — worktree run', () => {
       expect.stringContaining('add a settings screen'),
       'add a settings screen',
       't1',
-      undefined
+      undefined,
+      { model: undefined, effort: undefined }
     )
   })
 
@@ -140,5 +141,138 @@ describe('openTaskInTerminal — worktree run', () => {
     expect(createWorktreeInTerminal).not.toHaveBeenCalled()
     expect(t.status).toBe('wip')
     expect(openClaudeWithPrompt).toHaveBeenCalled()
+  })
+
+  it('returns the id of the worktree tab it opened', async () => {
+    createWorktreeInTerminal.mockImplementationOnce(async () => ({
+      worktreePath: '/repos/worktrees/CRF-1',
+      nodeId: 'w1',
+      paneId: 'pane1',
+      tabId: 'tab-9',
+      existed: false
+    }))
+
+    await expect(openTaskInTerminal(task(), () => {}, true)).resolves.toBe('tab-9')
+  })
+})
+
+describe('openTaskInTerminal — prompt preamble', () => {
+  const PREAMBLE = 'Before you start: create a ticket for this work.'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    projects.length = 0
+    projects.push({
+      kind: 'project',
+      id: 'p1',
+      name: 'crafterm',
+      path: '/repos/crafterm',
+      issueKeyPrefix: 'CRF',
+      children: []
+    } as unknown as ProjectNode)
+  })
+
+  it('leaves the seeded prompt unchanged when no preamble is given', async () => {
+    openClaudeWithPrompt.mockResolvedValueOnce('tab-1')
+
+    await openTaskInTerminal(task(), () => {}, false)
+
+    expect(openClaudeWithPrompt.mock.calls[0][2]).toBe('ultrathink CRF-1 add a settings screen')
+  })
+
+  it('puts the preamble in front of the local prompt and returns the new tab id', async () => {
+    openClaudeWithPrompt.mockResolvedValueOnce('tab-3')
+    const t = task()
+
+    const tabId = await openTaskInTerminal(t, () => {}, false, { promptPreamble: PREAMBLE })
+
+    expect(openClaudeWithPrompt.mock.calls[0][2]).toBe(`${PREAMBLE}\n\nultrathink CRF-1 add a settings screen`)
+    expect(tabId).toBe('tab-3')
+    // The ticket itself never carries the preamble.
+    expect(t.title).toBe('add a settings screen')
+    expect(t.description).toBeUndefined()
+  })
+
+  it('puts the preamble in front of the worktree prompt', async () => {
+    createWorktreeInTerminal.mockResolvedValueOnce({
+      worktreePath: '/repos/worktrees/CRF-1',
+      nodeId: 'w1',
+      paneId: 'pane1',
+      tabId: 'tab-4',
+      existed: false
+    })
+
+    const tabId = await openTaskInTerminal(task(), () => {}, true, { promptPreamble: PREAMBLE })
+
+    expect(createWorktreeInTerminal.mock.calls[0][0].claudePrompt).toBe(
+      `${PREAMBLE}\n\nultrathink CRF-1 add a settings screen`
+    )
+    expect(tabId).toBe('tab-4')
+  })
+
+  it('returns null and opens nothing when the task has no project', async () => {
+    const t = { ...task(), projectId: undefined } as DailyPlanTask
+
+    await expect(openTaskInTerminal(t, () => {}, false)).resolves.toBeNull()
+    expect(openClaudeWithPrompt).not.toHaveBeenCalled()
+  })
+})
+
+describe('openTaskInTerminal — ultrathink and launch options', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    projects.length = 0
+    projects.push({
+      kind: 'project',
+      id: 'p1',
+      name: 'crafterm',
+      path: '/repos/crafterm',
+      issueKeyPrefix: 'CRF',
+      children: []
+    } as unknown as ProjectNode)
+    createWorktreeInTerminal.mockResolvedValue({
+      worktreePath: '/repos/worktrees/CRF-1',
+      nodeId: 'w1',
+      paneId: 'pane1',
+      tabId: 'tab-w',
+      existed: false
+    })
+    openClaudeWithPrompt.mockResolvedValue('tab-l')
+  })
+
+  it('prefixes the prompt with ultrathink by default in a local run', async () => {
+    await openTaskInTerminal(task(), () => {}, false)
+
+    expect(openClaudeWithPrompt.mock.calls[0][2]).toBe('ultrathink CRF-1 add a settings screen')
+  })
+
+  it('prefixes the prompt with ultrathink by default in a worktree run', async () => {
+    await openTaskInTerminal(task(), () => {}, true)
+
+    expect(createWorktreeInTerminal.mock.calls[0][0].claudePrompt).toBe('ultrathink CRF-1 add a settings screen')
+  })
+
+  it('drops the ultrathink prefix when isUltrathink is false in a local run', async () => {
+    await openTaskInTerminal(task(), () => {}, false, { isUltrathink: false })
+
+    expect(openClaudeWithPrompt.mock.calls[0][2]).toBe('CRF-1 add a settings screen')
+  })
+
+  it('drops the ultrathink prefix when isUltrathink is false in a worktree run', async () => {
+    await openTaskInTerminal(task(), () => {}, true, { isUltrathink: false })
+
+    expect(createWorktreeInTerminal.mock.calls[0][0].claudePrompt).toBe('CRF-1 add a settings screen')
+  })
+
+  it('passes the model and effort to the local launch', async () => {
+    await openTaskInTerminal(task(), () => {}, false, { model: 'opus', effort: 'max' })
+
+    expect(openClaudeWithPrompt.mock.calls[0][6]).toEqual({ model: 'opus', effort: 'max' })
+  })
+
+  it('passes the model and effort to the worktree launch', async () => {
+    await openTaskInTerminal(task(), () => {}, true, { model: 'haiku', effort: 'low' })
+
+    expect(createWorktreeInTerminal.mock.calls[0][0]).toMatchObject({ model: 'haiku', effort: 'low' })
   })
 })

@@ -1,0 +1,84 @@
+/* The page strip between the status bar and the panes. */
+.page-strip-host {
+  flex: 0 0 auto;
+}
+.page-strip-root {
+  display: block;
+}
+.page-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.page-strip-hidden {
+  display: none;
+}
+.page-strip-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 200px;
+  padding: 3px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  cursor: pointer;
+}
+.page-strip-chip:hover {
+  background: var(--row-hover);
+  color: var(--text);
+}
+.page-strip-chip-active {
+  border-color: var(--border-strong);
+  background: var(--elev-2);
+  color: var(--text);
+}
+/* A page whose terminals are not running yet: loads on click. */
+.page-strip-chip-unloaded {
+  opacity: 0.5;
+}
+.page-strip-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Claude state of the page: hidden while idle. */
+.page-strip-dot {
+  display: none;
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.page-strip-chip-working .page-strip-dot {
+  display: block;
+  background: var(--green);
+}
+.page-strip-chip-waiting .page-strip-dot {
+  display: block;
+  background: var(--amber);
+}
+.page-strip-add {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.page-strip-add:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}

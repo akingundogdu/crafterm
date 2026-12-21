@@ -66,7 +66,7 @@ function goodListing() {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  tab = { kind: 'tab', id: 't1', title: 'session', titleLocked: false, color: null, pinned: false, root: { type: 'leaf', paneId: 'p1' }, status: 'idle' } as TabNode
+  tab = { kind: 'tab', id: 't1', title: 'session', titleLocked: false, color: null, pinned: false, pages: [{ id: 'pg1', title: 'Page 1', root: { type: 'leaf', paneId: 'p1' } }], activePageId: 'pg1', status: 'idle' } as TabNode
   worktree = { kind: 'worktree', id: 'w1', name: 'CRF-1', color: null, collapsed: false, pinned: false, children: [tab], branch: 'CRF-1', worktreePath: WT_PATH, status: 'idle' } as WorktreeNode
   container = { kind: 'folder', id: 'c1', name: 'worktrees', color: null, collapsed: false, pinned: false, children: [worktree], worktreeContainer: true } as FolderNode
   proj = { kind: 'project', id: 'p1', name: 'alpha', color: null, collapsed: false, pinned: false, children: [container], path: ROOT, supportWorktree: true } as ProjectNode

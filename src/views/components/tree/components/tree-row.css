@@ -22,6 +22,11 @@
   color: var(--text);
 }
 
+/* Unloaded terminal (its processes are not running; clicking the row loads it). */
+.crtree-card.crtree-unloaded {
+  opacity: 0.5;
+}
+
 /* Active terminal — filled card. Its fill and text are user-overridable from
    Settings → Appearance via `--sidebar-active-bg` / `--sidebar-active-text`;
    unset, the card keeps the accent fill on white it has always had. */
@@ -397,6 +402,19 @@
 .crtree-sub-plan::before {
   border-radius: 1px;
 }
+/* a tab page: square marker; the page on screen is bright, an unloaded one dim */
+.crtree-sub-page::before {
+  border-radius: 1px;
+  width: 6px;
+  min-width: 6px;
+}
+.crtree-sub-current {
+  color: var(--text);
+  font-weight: 600;
+}
+.crtree-sub-dim {
+  opacity: 0.55;
+}
 .crtree-sub-text {
   cursor: default;
   color: var(--text-faint);
@@ -587,4 +605,29 @@
 }
 .crtree-active .crtree-sub-kill:hover {
   color: var(--sidebar-active-text, var(--text));
+}
+
+/* Claude context-window usage shown after the icon (tone = ok / warn / high). */
+.crtree-ctx {
+  flex: none;
+  margin-left: 4px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-mute);
+}
+.crtree-ctx-ok {
+  color: var(--green);
+}
+.crtree-ctx-warn {
+  color: var(--amber);
+}
+.crtree-ctx-high {
+  color: var(--red);
+}
+.crtree-ctx-dim {
+  opacity: 0.5;
 }

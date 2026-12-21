@@ -9,7 +9,8 @@ function tab(id: string): TabNode {
     title: id,
     color: null,
     pinned: false,
-    root: { type: 'leaf', paneId: 'p-' + id }
+    pages: [{ id: id + '-pg', title: 'Page 1', root: { type: 'leaf', paneId: 'p-' + id } }],
+    activePageId: id + '-pg'
   } as TabNode
 }
 

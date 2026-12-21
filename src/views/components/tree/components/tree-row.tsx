@@ -191,6 +191,17 @@ export default class TreeRow extends Component {
 
           {row.icon ? <TreeGlyph svg={iconSvg(row.icon)} cls={'crtree-icon crtree-icon-' + row.icon} /> : null}
 
+          {row.ctx ? (
+            <span
+              class={
+                'crtree-ctx crtree-ctx-' + row.ctx.tone + (row.ctx.dim ? ' crtree-ctx-dim' : '')
+              }
+              title={row.ctx.title}
+            >
+              {row.ctx.percent + '%'}
+            </span>
+          ) : null}
+
           {renaming ? (
             <input
               class="crtree-rename"
@@ -247,7 +258,12 @@ export default class TreeRow extends Component {
             {row.detail.map((sub) => (
               <div
                 key={sub.id}
-                class={'crtree-sub crtree-sub-' + sub.kind}
+                class={
+                  'crtree-sub crtree-sub-' +
+                  sub.kind +
+                  (sub.current ? ' crtree-sub-current' : '') +
+                  (sub.dim ? ' crtree-sub-dim' : '')
+                }
                 title={sub.title}
                 onClick={this.subClick(sub)}
               >

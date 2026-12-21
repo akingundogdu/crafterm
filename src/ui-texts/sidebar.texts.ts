@@ -13,6 +13,25 @@ export const Sidebar = {
   showActiveItems: 'Show active items',
   showArchivedItems: 'Show archived items',
   groupWorkspace: 'Group / workspace',
+  // Claude context-usage badge (statusline bridge): tooltip and detail-row copy.
+  contextUsage: {
+    context: 'Context',
+    branch: 'Branch',
+    path: 'Path',
+    repo: 'Repo',
+    pr: 'PR',
+    thinkingOn: 'Thinking on',
+    thinkingOff: 'Thinking off',
+    cacheWarm: 'Cache warm',
+    cacheCold: 'Cache cold',
+    cacheHit: 'hit',
+    unknown: 'unknown'
+  },
+  unload: {
+    title: 'Unload terminal?',
+    message: 'Processes in this terminal will be stopped. The layout is kept and reloads when you click it.',
+    confirm: 'Unload'
+  },
   sections: {
     pinned: 'Pinned',
     free: 'Free',
@@ -39,6 +58,7 @@ export const Sidebar = {
     rename: 'Rename',
     autoName: 'Auto-name',
     closeTab: 'Close tab',
+    unloadTerminal: 'Unload terminal',
     newTerminalHere: 'New terminal here',
     newClaudeTerminalHere: 'New Claude terminal here',
     runInBackground: 'Run in background…',

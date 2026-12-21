@@ -1,0 +1,13 @@
+.session-command-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.session-command-field-label {
+  font-size: 12px;
+  opacity: 0.7;
+}
+.session-command-field-input {
+  max-width: 320px;
+}

@@ -174,7 +174,30 @@ export const Settings = {
     showGitBranch: 'Show git branch',
     showPaneCount: 'Show pane count',
     showPanesUnderTerminal: 'Show panes under terminal',
-    groupByRecency: 'Group by recency (Today / Yesterday / Earlier)'
+    groupByRecency: 'Group by recency (Today / Yesterday / Earlier)',
+    lazyLoad: {
+      heading: 'Terminal loading',
+      enabled: 'Load terminals only when clicked',
+      alwaysLoad: 'Always load at startup:',
+      pinned: 'Pinned',
+      noStatus: 'No status'
+    },
+    sessionCommand: {
+      heading: 'Session command',
+      title: 'Menu title',
+      command: 'Command'
+    },
+    statusline: {
+      heading: 'Claude statusline integration',
+      description:
+        'Routes Claude Code\'s statusline through Crafterm so the sidebar can show context usage. Your existing statusline keeps working.',
+      installed: 'Installed',
+      notInstalled: 'Not installed',
+      previousCommand: 'Previous statusline command',
+      install: 'Install',
+      uninstall: 'Uninstall',
+      failed: 'Could not change the Claude settings: '
+    }
   },
   profiler: {
     heading: 'Performance log',

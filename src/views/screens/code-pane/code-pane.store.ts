@@ -1,6 +1,6 @@
 import { panes, state, paneActions, settings } from '@views/state/spine'
 import { persistence } from '@repositories/persistence.service'
-import { findTabByPane, panesInLayout } from '@views/tree/tree'
+import { findTabByPane, pageOfPane, panesInLayout } from '@views/tree/tree'
 import { applyTheme } from '@views/editor/monaco/monaco-setup'
 import { terminalService, shellService } from '@services'
 import { refPath } from './path-ref'
@@ -28,7 +28,8 @@ export function runCodePaneCleanup(id: string): void {
 export function targetTerminalFor(codePaneId: string): TargetTerminal | null {
   const tab = findTabByPane(state.tree, codePaneId)
   if (tab) {
-    const ids = panesInLayout(tab.root).filter((pid) => panes.has(pid))
+    const page = pageOfPane(tab, codePaneId)
+    const ids = page ? panesInLayout(page.root).filter((pid) => panes.has(pid)) : []
     const pick = ids.find((pid) => panes.get(pid)?.claude) ?? ids[0]
     if (pick) return { id: pick, cwd: panes.get(pick)?.cwd ?? null }
   }
