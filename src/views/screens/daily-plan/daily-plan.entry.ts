@@ -7,6 +7,7 @@ import { dailyTaskRepo } from '@repositories'
 import { promptConfirm } from '@views/components/dialog/confirm'
 import { findProjectById } from '@views/catalog/catalog'
 import { openClaudeWithPrompt, createWorktreeInTerminal } from '@views/commands/commands'
+import type { TabLaunch } from '@views/commands/commands.types'
 import type { ClaudeEffort, ClaudeModel } from '@views/lib/claude-launch'
 import { createOverlay } from '@views/components/overlay/overlay'
 import {
@@ -85,13 +86,14 @@ export function showTaskForm(
 // `promptPreamble` (optional) is put in front of the seeded prompt only; the task
 // itself never carries it. `model` / `effort` (optional, null or absent = Claude's
 // default) become the session's `--model` / `--effort` flags. `isUltrathink` (default
-// on) controls the "ultrathink " prefix. Resolves to the id of the tab that was opened,
-// or null when nothing was opened.
+// on) controls the "ultrathink " prefix. The TabLaunch options reach the new
+// tab unchanged. Resolves to the id of the tab that was opened, or null when nothing was
+// opened.
 export async function openTaskInTerminal(
   task: DailyPlanTask,
   onChange: () => void,
   useWorktree = false,
-  opts: {
+  opts: TabLaunch & {
     base?: string
     isPlanMode?: boolean
     promptPreamble?: string
@@ -124,6 +126,7 @@ export async function openTaskInTerminal(
   const isUltrathink = opts.isUltrathink ?? true
   const body = `${isUltrathink ? 'ultrathink ' : ''}${key} ${task.title}${desc ? `\n\n${desc}` : ''}`
   const prompt = opts.promptPreamble ? `${opts.promptPreamble}\n\n${body}` : body
+  const { paneStableId, isBackground, onOpened } = opts
   let parentId: string | null = project.id
   let cwd = project.path
 
@@ -149,6 +152,9 @@ export async function openTaskInTerminal(
       model: opts.model,
       effort: opts.effort,
       dailyTaskId: task.id,
+      paneStableId,
+      isBackground,
+      onOpened,
       // The session is live as soon as the terminal is up; don't make the ticket
       // wait out git + the setup scripts to move to In Progress.
       onTerminalOpened: () => startWork(task, onChange)
@@ -159,7 +165,10 @@ export async function openTaskInTerminal(
   startWork(task, onChange)
   return openClaudeWithPrompt(parentId, cwd, prompt, task.title, task.id, opts.isPlanMode, {
     model: opts.model,
-    effort: opts.effort
+    effort: opts.effort,
+    paneStableId,
+    isBackground,
+    onOpened
   })
 }
 

@@ -63,6 +63,7 @@ import { setEditorOpenHandler } from '@views/editor/code-editor/code-editor'
 import { applyTheme } from '../editor/monaco/monaco-setup'
 import { renderContent, updatePaneHighlight } from '../screens/content/content'
 import { onClaudeWaitingChanged, acknowledgeActivePane } from '@views/terminal/waiting-flash'
+import { onPmTicketLinkChanged } from '@views/terminal/pm-ticket-link'
 import { mirrorPopoutSize } from '@views/terminal/popout-geometry'
 import { initNotifications, renderNotifications, toggleNotifPanel } from '../screens/notifications/notifications.shell'
 import { sectionEnd, sectionStart } from '@services/profiler/profiler.counters'
@@ -127,7 +128,7 @@ import { showImproveModal } from '../screens/improve-crafterm/improve-crafterm.s
 import { databaseNewProject } from '../screens/database/database'
 import { renderDocker } from '../screens/docker/docker'
 import { KEYBINDINGS, effectiveCombo, comboFromEvent, isRecording } from '@views/keybindings/keybindings'
-import { terminalService, claudeService, plansService, appService, storeService, deployService, paneService } from '@services'
+import { terminalService, claudeService, plansService, appService, storeService, deployService, paneService, pmTicketService } from '@services'
 import {
   newTab,
   newClaudeTab,
@@ -564,6 +565,8 @@ export function wireServiceWatchers(): void {
   })
   // Claude started/stopped waiting on the user in a pane: flash it while unattended.
   claudeService.onWaitingChanged(onClaudeWaitingChanged)
+  // A pane was linked to a PM ticket (or its link changed): show the key in its header.
+  pmTicketService.onLinkChanged(onPmTicketLinkChanged)
   window.addEventListener('focus', acknowledgeActivePane)
 }
 

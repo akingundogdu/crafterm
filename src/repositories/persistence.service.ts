@@ -21,6 +21,7 @@ import { reminders } from '@models/reminder'
 import { timeEntries } from '@models/time-entry'
 import { meetingNotes } from '@models/meeting-note'
 import { dailyPlan } from '@models/daily-plan'
+import { pmTicketAttempts } from '@models/pm-ticket-attempt'
 import { dbTree } from '@models/db-tree'
 import { storeService } from '@services'
 
@@ -278,6 +279,7 @@ function persist(): void {
     timeEntries,
     dailyPlan,
     meetingNotes,
+    pmTicketAttempts,
     askProjectOnNew: settings.askProjectOnNew,
     tabDisplay: settings.tabDisplay,
     bindings: settings.bindings,

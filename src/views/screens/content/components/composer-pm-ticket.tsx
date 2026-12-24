@@ -2,25 +2,25 @@ import { Component } from '@geajs/core'
 import './composer-pm-ticket.css'
 import store, { PM_KEY_PLACEHOLDER } from './composer-pm-ticket.store'
 
-// The PianoPal PM controls under the title and branch inputs: the "Create PM ticket"
-// chip (toggled with "/create-pm-ticket") and the "PM ticket key" input (shown by
-// "/pm-ticket"). A key wins over the create chip, which then reads as ignored. The
-// input is uncontrolled; its text goes to the composer store's draft on every keystroke.
+// The PianoPal PM controls under the title and branch inputs: the "Create ticket" toggle
+// (also "/ticket-create" and "/create-pm-ticket") and the "PM ticket key" input (shown by
+// "/pm-ticket"). A key wins over the toggle, which then reads as ignored. The input is
+// uncontrolled; its text goes to the composer store's draft on every keystroke.
 export default class ComposerPmTicket extends Component {
   template() {
     const isCreateOn = store.isCreateOn
+    const isIgnored = store.isCreateIgnored
     const isKeyMode = store.isKeyMode
-    const isKeySet = store.isKeySet
     return (
       <div class="composer-pm-ticket">
-        {isCreateOn ? (
-          <span class={'composer-pm-ticket-chip' + (isKeySet ? ' is-ignored' : '')} title={store.chipTitle}>
-            {store.chipText}
-            <button class="composer-pm-ticket-clear" title="Remove" onClick={() => store.removeCreate()}>
-              ×
-            </button>
-          </span>
-        ) : null}
+        <button
+          class={'composer-pm-ticket-toggle' + (isCreateOn ? ' active' : '') + (isIgnored ? ' is-ignored' : '')}
+          title={store.createTitle}
+          aria-pressed={isCreateOn ? 'true' : 'false'}
+          onClick={() => store.toggleCreate()}
+        >
+          {store.createText}
+        </button>
         {isKeyMode ? (
           <input
             type="text"

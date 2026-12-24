@@ -449,6 +449,7 @@ export interface DailyPlanTask {
   order: number // position within (date, status) for drag-drop ordering
   projectId?: string // owning ProjectNode id (gives cwd + issue-key prefix)
   issueKey?: string // stable key assigned once on task creation from the project prefix (e.g. CRF-12)
+  isBoardKey?: boolean // issueKey is a PM board ticket's key, not a locally counted one
   worktreeSlug?: string // optional suffix appended to the issue key for the worktree branch/name (e.g. CRF-12-slug)
   createdAt: number
   updatedAt: number

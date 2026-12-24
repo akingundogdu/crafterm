@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { persistence, serializeLayout, recordCommand } from '@repositories/persistence.service'
 import { settings, state, notifications, commandHistory, docs, panes, poppedOut } from '@views/state/state'
 import { bookmarks, setBookmarks } from '@models/bookmark'
+import { pmTicketAttempts, setPmTicketAttempts } from '@models/pm-ticket-attempt'
 import type { LayoutNode, Pane, TabNode } from '@views/types/types'
 import type { SavedNode } from '@repositories/state.types'
 
@@ -35,6 +36,16 @@ describe('serialize / persist', () => {
     expect(payload.schemaVersion).toBe(4)
     expect(payload.tree).toEqual([])
     expect(payload.bookmarks).toEqual(bookmarks)
+  })
+
+  it('keeps the unfinished PM ticket attempts', () => {
+    setPmTicketAttempts([
+      { id: 'ALP', ref: 'task-1', firstTryAt: '2026-01-02T03:04:05.000Z', text: 'my work', created: null }
+    ])
+    persistence.flush()
+    expect(saveState.mock.calls[0][1].pmTicketAttempts).toEqual(pmTicketAttempts)
+    expect(pmTicketAttempts).toHaveLength(1)
+    setPmTicketAttempts([])
   })
 
   it('serializeLayout maps a leaf with no live pane to a bare leaf, and recurses splits', () => {

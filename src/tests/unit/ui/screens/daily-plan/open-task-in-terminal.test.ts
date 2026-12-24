@@ -270,6 +270,16 @@ describe('openTaskInTerminal — ultrathink and launch options', () => {
     expect(openClaudeWithPrompt.mock.calls[0][6]).toEqual({ model: 'opus', effort: 'max' })
   })
 
+  it('hands the tab launch options to the local and the worktree launch', async () => {
+    const launch = { paneStableId: 'stable-1', isBackground: () => true, onOpened: vi.fn() }
+
+    await openTaskInTerminal(task(), () => {}, false, launch)
+    await openTaskInTerminal(task(), () => {}, true, launch)
+
+    expect(openClaudeWithPrompt.mock.calls[0][6]).toMatchObject(launch)
+    expect(createWorktreeInTerminal.mock.calls[0][0]).toMatchObject(launch)
+  })
+
   it('passes the model and effort to the worktree launch', async () => {
     await openTaskInTerminal(task(), () => {}, true, { model: 'haiku', effort: 'low' })
 

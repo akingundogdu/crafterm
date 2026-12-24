@@ -5,6 +5,8 @@ import { settings, applySidebarSelectedColor } from '@views/state/state'
 import { bookmarks, setBookmarks } from '@models/bookmark'
 import { reminders, setReminders } from '@models/reminder'
 import { setTimeEntries } from '@models/time-entry'
+import { dailyPlan } from '@models/daily-plan'
+import { pmTicketAttempts, setPmTicketAttempts } from '@models/pm-ticket-attempt'
 import type { SavedState } from '@repositories/state.types'
 
 // Minimal SavedState; only the fields under test are populated. Everything else
@@ -30,6 +32,20 @@ describe('loadSettings validation boundary (Phase 2 / F)', () => {
       })
     )
     expect(bookmarks.map((b) => b.id)).toEqual(['b1', 'b2'])
+  })
+
+  it('restores the PM ticket attempts and drops malformed ones', () => {
+    setPmTicketAttempts([])
+    const good = { id: 'ALP', ref: 'task-1', firstTryAt: '2026-01-02T03:04:05.000Z', text: 'my work', created: null }
+    loadSettings(saved({ pmTicketAttempts: [good, { id: 'BET' }] as unknown as SavedState['pmTicketAttempts'] }))
+    expect(pmTicketAttempts).toEqual([good])
+  })
+
+  it('keeps a task with no board-key marker, or with an unreadable one', () => {
+    const row = { id: 't1', title: 'x', date: '2026-01-02', status: 'todo', priority: 'low', tagIds: [], order: 0, createdAt: 1, updatedAt: 1 }
+    const tasks = [row, { ...row, id: 't2', isBoardKey: true }, { ...row, id: 't3', isBoardKey: 'yes' }]
+    loadSettings(saved({ dailyPlan: { tasks, tags: [] } as unknown as SavedState['dailyPlan'] }))
+    expect(dailyPlan.tasks.map((t) => t.id)).toEqual(['t1', 't2', 't3'])
   })
 
   it('drops malformed reminders without crashing', () => {

@@ -17,6 +17,7 @@ import { reminders } from '@models/reminder'
 import { timeEntries } from '@models/time-entry'
 import { meetingNotes } from '@models/meeting-note'
 import { dailyPlan } from '@models/daily-plan'
+import { pmTicketAttempts, pmTicketAttemptSchema, type PmTicketAttempt } from '@models/pm-ticket-attempt'
 import { persistence } from './persistence.service'
 import { createArrayRepository, validated } from './repository'
 import { bookmarkSchema } from '@models/bookmark'
@@ -84,6 +85,12 @@ export const meetingNoteRepo = createArrayRepository<MeetingNote>(
   () => meetingNotes,
   save,
   { validate: validated(meetingNoteSchema, 'meeting-note') }
+)
+
+export const pmTicketAttemptRepo = createArrayRepository<PmTicketAttempt>(
+  () => pmTicketAttempts,
+  save,
+  { validate: validated(pmTicketAttemptSchema, 'pm-ticket-attempt') }
 )
 
 export const dailyTaskRepo = createArrayRepository<DailyPlanTask>(

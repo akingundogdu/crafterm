@@ -6,36 +6,27 @@
   align-items: center;
   gap: 0.55em;
 }
-.composer-pm-ticket:empty {
-  display: none;
-}
-.composer-pm-ticket-chip {
-  display: flex;
-  align-items: center;
-  gap: 0.35em;
-  padding: 0.15em 0.4em 0.15em 0.5em;
-  border: 1px solid var(--accent, #4a9eff);
+.composer-pm-ticket-toggle {
+  padding: 0.2em 0.6em;
+  border: 1px solid var(--border);
   border-radius: 0.4em;
-  color: var(--text);
-  font-size: 0.85em;
-}
-.composer-pm-ticket-chip.is-ignored {
-  border-color: var(--border);
-  color: var(--text-faint);
-  text-decoration: line-through;
-}
-.composer-pm-ticket-clear {
-  padding: 0 0.2em;
-  border: none;
   background: transparent;
   color: var(--text-faint);
   font-family: inherit;
-  font-size: 1em;
-  line-height: 1;
+  font-size: 0.8em;
   cursor: pointer;
 }
-.composer-pm-ticket-clear:hover {
+.composer-pm-ticket-toggle:hover {
   color: var(--text);
+}
+.composer-pm-ticket-toggle.active {
+  border-color: var(--accent, #4a9eff);
+  color: var(--text);
+}
+.composer-pm-ticket-toggle.is-ignored {
+  border-color: var(--border);
+  color: var(--text-faint);
+  text-decoration: line-through;
 }
 .composer-pm-ticket-key {
   flex: 1;
