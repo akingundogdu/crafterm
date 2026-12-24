@@ -12,25 +12,39 @@ import {
 } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
-import type { PmTicketCreateRequest, PmTicketLink, PmTicketResult } from './pm-ticket.types'
+import type { PmTicketCreateRequest, PmTicketFailureReason, PmTicketLink, PmTicketResult } from './pm-ticket.types'
 import {
   buildCreatePayload,
   buildCreateScript,
   failure,
   isProjectKey,
   isSafePaneId,
+  loggableRef,
   parseCreateOutput,
   parseLink
 } from './pm-ticket.utils'
 
 export interface PmTicketServiceOptions {
   spawn: typeof spawn
+  watch: typeof fsWatch
   timeoutMs: number
   killGraceMs: number // SIGTERM to SIGKILL
   drainMs: number // how long stdout may stay open after the run has exited
+  maxOutputBytes: number // more stdout than this stops the run
+  reopenMs: number // first wait before a broken link watcher is opened again; doubles
+  reopenMaxMs: number // the longest such wait
 }
 
-const DEFAULTS: PmTicketServiceOptions = { spawn, timeoutMs: 120_000, killGraceMs: 3_000, drainMs: 1_000 }
+const DEFAULTS: PmTicketServiceOptions = {
+  spawn,
+  watch: fsWatch,
+  timeoutMs: 120_000,
+  killGraceMs: 3_000,
+  drainMs: 1_000,
+  maxOutputBytes: 4 * 1024 * 1024,
+  reopenMs: 1_000,
+  reopenMaxMs: 60_000
+}
 
 // The run is not part of any pane, so it must not carry a pane's identity: Claude's hooks
 // would otherwise mark that pane as waiting when Crafterm itself was started from one.
@@ -45,17 +59,21 @@ export class PmTicketService {
   private readonly running = new Set<ChildProcess>()
   private watcher: FSWatcher | null = null
   private watchTimer: NodeJS.Timeout | null = null
+  private reopenTimer: NodeJS.Timeout | null = null
+  private reopenCount = 0
   private seen = new Map<string, string>()
 
   constructor(options: Partial<PmTicketServiceOptions> = {}) {
     this.options = { ...DEFAULTS, ...options }
   }
 
-  // Every way this can end is a typed result; it never rejects. Only the reason is
-  // logged, never the request.
+  // Every way this can end is a typed result; it never rejects. The log gets the
+  // attempt's ref with the key or the reason, never the request.
   async create(req: PmTicketCreateRequest): Promise<PmTicketResult> {
     const result = await this.run(req)
-    if (!result.ok) console.warn(`[pm-ticket] create failed: ${result.reason}`)
+    const ref = loggableRef(req.ref)
+    if (result.ok) console.info(`[pm-ticket] created ${result.ticket.key} (ref ${ref})`)
+    else console.warn(`[pm-ticket] create failed: ${result.reason} (ref ${ref})`)
     return result
   }
 
@@ -76,7 +94,8 @@ export class PmTicketService {
       })
       this.running.add(child)
       const chunks: Buffer[] = []
-      let isTimedOut = false
+      let outputBytes = 0
+      let stopReason: PmTicketFailureReason | null = null
       let exitCode: number | null = null
       let settleTimer: NodeJS.Timeout | undefined
 
@@ -84,32 +103,43 @@ export class PmTicketService {
         clearTimeout(timeout)
         clearTimeout(settleTimer)
         this.running.delete(child)
+        // Whatever still holds the pipe must not keep feeding it.
+        child.stdout?.destroy()
         resolve(result)
       }
       const finishRun = (): void => {
         const parsed = parseCreateOutput(Buffer.concat(chunks).toString('utf8'), req.projectKey)
         // Claude exits non-zero when it reports an error; its own message says more.
         if (exitCode === 0 || (!parsed.ok && parsed.reason === 'claude_error')) return finish(parsed)
-        if (exitCode === 127) return finish(failure('exit_code', 'The claude command was not found.'))
+        if (exitCode === 127) return finish(failure('command_not_found'))
         finish(failure('exit_code', exitCode === null ? 'It was stopped.' : `Exit code ${exitCode}.`))
       }
-      const timeout = setTimeout(() => {
-        isTimedOut = true
+      const stop = (reason: PmTicketFailureReason): void => {
+        clearTimeout(timeout)
+        stopReason = reason
+        chunks.length = 0
         killGroup(child, 'SIGTERM')
         // Settle only once the run is gone: a retry must not overlap a run that could
         // still create the ticket.
         settleTimer = setTimeout(() => {
           killGroup(child, 'SIGKILL')
-          finish(failure('timeout'))
+          finish(failure(reason))
         }, this.options.killGraceMs)
-      }, this.options.timeoutMs)
+      }
+      const timeout = setTimeout(() => stop('timeout'), this.options.timeoutMs)
 
-      child.stdout?.on('data', (chunk: Buffer) => chunks.push(chunk))
+      child.stdout?.on('data', (chunk: Buffer) => {
+        if (stopReason) return
+        outputBytes += chunk.length
+        if (outputBytes <= this.options.maxOutputBytes) chunks.push(chunk)
+        else if (exitCode === null) stop('bad_output')
+        else finish(failure('bad_output')) // the run is gone; a background job is flooding
+      })
       child.once('error', () => finish(failure('spawn_failed')))
       child.once('exit', (code) => {
-        if (isTimedOut) {
+        if (stopReason) {
           killGroup(child, 'SIGKILL') // whatever of the group outlived its leader
-          return finish(failure('timeout'))
+          return finish(failure(stopReason))
         }
         clearTimeout(timeout)
         exitCode = code
@@ -156,35 +186,58 @@ export class PmTicketService {
   // every new, rewritten or removed file. Files already there at start are not reported:
   // the renderer reads those with readLinks as it restores its panes.
   watchLinks(dir: string, onChange: (paneStableId: string, link: PmTicketLink | null) => void): boolean {
-    if (this.watcher) return true
+    if (this.watcher || this.reopenTimer) return true
+    this.seen = scanLinks(dir)
+    return this.openWatcher(dir, onChange)
+  }
+
+  private openWatcher(dir: string, onChange: (paneStableId: string, link: PmTicketLink | null) => void): boolean {
+    const rescan = (): void => {
+      const next = scanLinks(dir)
+      for (const [id, stamp] of next) if (this.seen.get(id) !== stamp) onChange(id, readLink(dir, id))
+      for (const id of this.seen.keys()) if (!next.has(id)) onChange(id, null)
+      this.seen = next
+    }
+    // A broken watcher (or a dir that cannot be made yet) is tried again, waiting longer
+    // each time up to a limit. The rescan then reports what changed in between.
+    const reopenLater = (): void => {
+      const delay = Math.min(this.options.reopenMs * 2 ** this.reopenCount, this.options.reopenMaxMs)
+      this.reopenCount++
+      this.reopenTimer = setTimeout(() => {
+        this.reopenTimer = null
+        if (this.openWatcher(dir, onChange)) rescan()
+      }, delay)
+    }
     try {
       mkdirSync(dir, { recursive: true })
-      this.seen = scanLinks(dir)
-      const watcher = fsWatch(dir, { persistent: false }, () => {
+      const watcher = this.options.watch(dir, { persistent: false }, () => {
+        this.reopenCount = 0
         // Debounce: one write fires 2+ events on macOS.
         if (this.watchTimer) clearTimeout(this.watchTimer)
         this.watchTimer = setTimeout(() => {
           this.watchTimer = null
-          const next = scanLinks(dir)
-          for (const [id, stamp] of next) if (this.seen.get(id) !== stamp) onChange(id, readLink(dir, id))
-          for (const id of this.seen.keys()) if (!next.has(id)) onChange(id, null)
-          this.seen = next
+          rescan()
         }, 50)
       })
       watcher.on('error', () => {
         watcher.close()
+        if (this.watcher !== watcher) return
         this.watcher = null
+        reopenLater()
       })
       this.watcher = watcher
       return true
     } catch {
-      return false // the dir is not creatable; panes then just show no ticket
+      reopenLater()
+      return false
     }
   }
 
   dispose(): void {
     if (this.watchTimer) clearTimeout(this.watchTimer)
     this.watchTimer = null
+    if (this.reopenTimer) clearTimeout(this.reopenTimer)
+    this.reopenTimer = null
     this.watcher?.close()
     this.watcher = null
     for (const child of this.running) killGroup(child, 'SIGTERM')

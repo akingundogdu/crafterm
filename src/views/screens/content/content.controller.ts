@@ -27,6 +27,7 @@ import {
 } from './content.store'
 import { buildPoppedOutPlaceholder } from './components/popped-out-placeholder'
 import { buildAgentComposer, refreshAgentComposer } from './components/agent-composer'
+import composerStore from './components/agent-composer.store'
 import { buildSideBySideBar } from './components/side-by-side-bar'
 import { buildEmptyPage } from './components/empty-page'
 
@@ -46,6 +47,7 @@ class ContentController {
   // No tab is active (fresh launch, every tab closed, Cmd+Shift+N): show the agent
   // composer instead of a blank area.
   private toggleComposer = (visible: boolean): void => {
+    composerStore.setShown(visible)
     if (!visible) {
       if (this.composerEl) this.composerEl.style.display = 'none'
       return

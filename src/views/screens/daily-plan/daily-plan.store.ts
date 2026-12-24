@@ -136,19 +136,26 @@ export function tagById(id: string): DailyPlanTag | undefined {
 
 // Assign the task a stable issue key (e.g. CRF-12) from its project's prefix.
 // Returns the key, or null when the task has no project / the project has no
-// prefix configured. Idempotent: an already-keyed task keeps its key.
+// prefix configured. Idempotent: an already-keyed task keeps its key. Counts on from the
+// highest locally issued key: PM board keys have their own, unrelated numbering, so they
+// only block the numbers they use.
 export function assignIssueKey(task: DailyPlanTask): string | null {
   if (task.issueKey) return task.issueKey
   const project = task.projectId ? findProjectById(state.tree, task.projectId) : null
   const prefix = project?.issueKeyPrefix?.trim()
   if (!prefix) return null
   const re = new RegExp(`^${prefix}-(\\d+)$`)
-  let max = 0
+  const used = new Set<number>()
+  let next = 1
   for (const t of dailyTaskRepo.getAll()) {
     const m = t.issueKey?.match(re)
-    if (m) max = Math.max(max, parseInt(m[1], 10))
+    if (!m) continue
+    const n = parseInt(m[1], 10)
+    used.add(n)
+    if (!t.isBoardKey) next = Math.max(next, n + 1)
   }
-  task.issueKey = `${prefix}-${max + 1}`
+  while (used.has(next)) next++
+  task.issueKey = `${prefix}-${next}`
   task.updatedAt = Date.now()
   dailyTaskRepo.upsert(task)
   return task.issueKey

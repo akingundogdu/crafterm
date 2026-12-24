@@ -4,6 +4,7 @@ import {
   buildCreateScript,
   isProjectKey,
   isSafePaneId,
+  loggableRef,
   parseCreateOutput,
   parseLink
 } from '@services/pm-ticket/pm-ticket.utils'
@@ -39,6 +40,8 @@ describe('buildCreateScript', () => {
   it('replaces the shell with a headless haiku run of /ticket-create', () => {
     expect(script.startsWith("exec claude '-p' '/ticket-create --headless' '--model' 'haiku' '--effort' 'low'")).toBe(true)
     expect(script).toContain("'--output-format' 'json'")
+    expect(script).toContain("'--no-session-persistence' '--permission-mode' 'dontAsk'")
+    expect(script).toContain("'--tools' 'Bash,Read' '--allowedTools'")
     expect(script).toContain("'--disallowedTools' 'Edit,Write,Agent'")
   })
 
@@ -168,6 +171,11 @@ describe('parseCreateOutput', () => {
 })
 
 describe('the ids', () => {
+  it('lets only a plain ref into the log', () => {
+    expect(loggableRef('task-1a')).toBe('task-1a')
+    for (const bad of ['', 'two words', 'a\nb', 'x'.repeat(65), 7]) expect(loggableRef(bad)).toBe('invalid')
+  })
+
   it('accepts a prefix that can start a ticket key', () => {
     expect(isProjectKey('ABC')).toBe(true)
     expect(isProjectKey('A2')).toBe(true)

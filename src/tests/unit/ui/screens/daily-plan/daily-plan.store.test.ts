@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import type { DailyPlanTask } from '@views/types/types'
+import type { DailyPlanTask, ProjectNode } from '@views/types/types'
 import { shiftDays, ymd } from '@views/screens/daily-plan/task-helpers'
 
 const today = ymd(new Date())
@@ -28,7 +28,7 @@ const tasks: DailyPlanTask[] = [
 ]
 
 vi.mock('@repositories', () => ({
-  dailyTaskRepo: { getAll: () => tasks },
+  dailyTaskRepo: { getAll: () => tasks, upsert: vi.fn() },
   dailyTagRepo: { getAll: () => [] }
 }))
 
@@ -36,7 +36,8 @@ vi.mock('@repositories', () => ({
 // whole board orchestration (overlays, commands, services). Stub it to the Set only.
 vi.mock('@views/screens/daily-plan/daily-plan.entry', () => ({ tagFilter: new Set<string>() }))
 
-const { default: store } = await import('@views/screens/daily-plan/daily-plan.store')
+const { state } = await import('@views/state/spine')
+const { default: store, assignIssueKey } = await import('@views/screens/daily-plan/daily-plan.store')
 
 describe('DailyPlanStore.scopedTasks', () => {
   beforeEach(() => {
@@ -69,5 +70,35 @@ describe('DailyPlanStore.scopedTasks', () => {
   it('lists every task regardless of date for the all range', () => {
     store.setRange('all')
     expect(store.scopedTasks.map((t) => t.id)).toEqual(['today', 'two-days-ago', 'ten-days-ago', 'long-ago'])
+  })
+})
+
+describe('assignIssueKey', () => {
+  const keyed = (issueKey: string, isBoardKey?: boolean): DailyPlanTask => ({
+    ...task(issueKey, today),
+    issueKey,
+    isBoardKey
+  })
+  const nextKey = (...others: DailyPlanTask[]): string | null => {
+    tasks.splice(0, tasks.length, ...others)
+    return assignIssueKey({ ...task('new', today), projectId: 'p1' })
+  }
+
+  beforeEach(() => {
+    const project = { kind: 'project', id: 'p1', name: 'alpha', path: '/alpha', issueKeyPrefix: 'ALP', children: [] }
+    state.tree = [project as unknown as ProjectNode]
+  })
+
+  it('counts on from the highest local key, also for data without the marker', () => {
+    expect(nextKey()).toBe('ALP-1')
+    expect(nextKey(keyed('ALP-3'), keyed('BET-9'))).toBe('ALP-4')
+  })
+
+  it('does not jump to the numbering of the PM board', () => {
+    expect(nextKey(keyed('ALP-3'), keyed('ALP-412', true))).toBe('ALP-4')
+  })
+
+  it('skips every number that is taken, by a board key too', () => {
+    expect(nextKey(keyed('ALP-3'), keyed('ALP-4', true), keyed('ALP-5', true), keyed('ALP-7', true))).toBe('ALP-6')
   })
 })

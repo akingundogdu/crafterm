@@ -28,6 +28,7 @@ export type PmTicketFailureReason =
   | 'project_path' // the project's folder is gone
   | 'spawn_failed' // the shell could not start
   | 'timeout'
+  | 'command_not_found' // no claude on the shell's PATH
   | 'exit_code'
   | 'bad_output' // no usable JSON result on stdout
   | 'claude_error' // Claude reported is_error

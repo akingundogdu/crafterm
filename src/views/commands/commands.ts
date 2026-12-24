@@ -120,7 +120,7 @@ import {
 import { CREATE_STEPS, type ProgressStep } from '@views/components/worktree-progress/worktree-progress.store'
 import { terminalService, fsService , paneService, gitService } from '@services'
 import { dailyTaskRepo } from '@repositories'
-import type { GitAction, DropMode } from './commands.types'
+import type { GitAction, DropMode, TabLaunch } from './commands.types'
 import { createToastEl } from './toast'
 import { refitDockedPane } from '@views/terminal/popout-geometry'
 
@@ -227,9 +227,8 @@ function shQuote(s: string): string {
 // The locked title means the Claude session's own /rename won't override it.
 // `isPlanMode` starts the session in Claude's plan mode (it plans before touching
 // anything) instead of building straight away. `launch` sets the session's model and
-// effort (`--model` / `--effort`); null or absent means Claude's default. Its
-// `onPaneReady` fires with the new pane's stable id before Claude is launched in it.
-// Resolves to the new tab's id.
+// effort (`--model` / `--effort`); null or absent means Claude's default. Resolves to
+// the new tab's id.
 export async function openClaudeWithPrompt(
   parentFolderId: string | null,
   cwd: string,
@@ -237,11 +236,7 @@ export async function openClaudeWithPrompt(
   lockedTitle: string,
   dailyTaskId?: string,
   isPlanMode = false,
-  launch: {
-    model?: ClaudeModel | null
-    effort?: ClaudeEffort | null
-    onPaneReady?: (paneStableId: string) => void
-  } = {}
+  launch: TabLaunch & { model?: ClaudeModel | null; effort?: ClaudeEffort | null } = {}
 ): Promise<string> {
   const flags = claudeLaunchFlags({ isPlanMode, model: launch.model, effort: launch.effort })
   const { tab } = await createTab(parentFolderId, {
@@ -251,19 +246,19 @@ export async function openClaudeWithPrompt(
     claude: true,
     cwd,
     dailyTaskId,
-    onPaneReady: launch.onPaneReady
+    paneStableId: launch.paneStableId,
+    isBackground: launch.isBackground,
+    onOpened: launch.onOpened
   })
   return tab.id
 }
 
-interface GroupPaneOptions {
+interface GroupPaneOptions extends TabLaunch {
   title: string
   titleLocked?: boolean
   claude?: boolean
   cwd?: string
   dailyTaskId?: string
-  // Fired with the pane's stable id as soon as the pane exists, before anything runs in it.
-  onPaneReady?: (paneStableId: string) => void
 }
 
 // Spawn the first terminal of a new tab or page in the given sidebar group: the
@@ -278,10 +273,9 @@ async function spawnGroupPane(parentFolderId: string | null | undefined, opts: G
   if (iosEnv) env = { ...(env ?? {}), ...iosEnv }
   const paneId = await createPane(opts.cwd ?? activeCwd(), {
     env,
-    shell: folder?.shell?.trim() || undefined
+    shell: folder?.shell?.trim() || undefined,
+    stableId: opts.paneStableId
   })
-  const created = panes.get(paneId)
-  if (created) opts.onPaneReady?.(created.stableId)
   // If the new tab is nested inside (or directly under) a ProjectNode, tag the
   // pane so the action menu can surface that project's run commands.
   const ownerProject = parentFolderId ? projectOf(state.tree, parentFolderId) : null
@@ -360,14 +354,20 @@ async function createTab(
     const r = findById(state.tree, parentFolderId)
     if (r && isContainer(r.node)) r.node.collapsed = false // reveal the new tab
   }
-  state.activeTabId = tab.id
-  state.selectedNodeId = tab.id
-  state.activePaneId = paneId
+  const isBackground = opts.isBackground?.() ?? false
+  if (!isBackground) {
+    state.activeTabId = tab.id
+    state.selectedNodeId = tab.id
+    state.activePaneId = paneId
+  }
   requestSidebar()
-  renderContent()
-  focusActivePane()
+  if (!isBackground) {
+    renderContent()
+    focusActivePane()
+  }
   persistence.save()
   runLaunchCommand(parentFolderId, paneId, opts.command)
+  opts.onOpened?.({ tabId: tab.id, paneId, isBackground })
   return { tab, paneId }
 }
 
@@ -1896,7 +1896,8 @@ function paneInDirection(dir: 'left' | 'right' | 'up' | 'down'): string | null {
 
 // ---- Worktree creation (the one path every entry point shares) ----
 
-export interface CreateWorktreeOptions {
+// The TabLaunch part applies to the 'tab' placement only.
+export interface CreateWorktreeOptions extends TabLaunch {
   // Owning project, when known: supplies its own pre/post scripts on top of the
   // global ones. Null for a bare repo the sidebar has no project node for.
   project: ProjectNode | null
@@ -1924,8 +1925,6 @@ export interface CreateWorktreeOptions {
   // worktree itself is confirmed. Lets a caller mark work as started without
   // waiting out the git + setup time.
   onTerminalOpened?: () => void
-  // 'tab' placement: fired with the new pane's stable id before the chain is typed.
-  onPaneReady?: (paneStableId: string) => void
 }
 
 export interface CreateWorktreeOutcome {
@@ -1946,6 +1945,13 @@ const WORKTREE_MATERIALIZE_POLL_MS = 800
 // finishing (a shell without the marker support, a script waiting on input), the
 // overlay closes on its own rather than sitting over the app forever.
 const WORKTREE_SCRIPTS_TIMEOUT_MS = 300_000
+
+const SILENT_PROGRESS: WorktreeProgressHandle = {
+  setStep: () => {},
+  markStep: () => {},
+  fail: async () => {},
+  close: () => {}
+}
 
 // The overlay's rows for one creation: the fixed stages with the configured
 // scripts slotted into the order they actually run. Each script is listed by its
@@ -2026,10 +2032,10 @@ export async function createWorktreeInTerminal(
   // WHICH setup step is running — each one reports its start/exit from the shell.
   const pre = collectWorktreeScripts(settings.worktreeScripts, opts.project?.worktreeScripts, 'pre')
   const post = collectWorktreeScripts(settings.worktreeScripts, opts.project?.worktreeScripts, 'post')
-  const progress = showWorktreeProgress(
-    `Creating worktree ${branch}`,
-    worktreeCreateSteps(pre, post)
-  )
+  // A background run must not put its overlay over whatever the user is doing now.
+  const progress = opts.isBackground?.()
+    ? SILENT_PROGRESS
+    : showWorktreeProgress(`Creating worktree ${branch}`, worktreeCreateSteps(pre, post))
   progress.setStep('looking')
   const listing = await gitService.listWorktrees(repoRoot)
   // Match on the BRANCH as well as the path: git reports canonical paths (on
@@ -2083,7 +2089,9 @@ export async function createWorktreeInTerminal(
       claude: opts.claude || !!opts.claudePrompt,
       cwd: existingNode ? targetPath : repoRoot,
       dailyTaskId: opts.dailyTaskId,
-      onPaneReady: opts.onPaneReady
+      paneStableId: opts.paneStableId,
+      isBackground: opts.isBackground,
+      onOpened: opts.onOpened
     })
     paneId = created.paneId
     tabId = created.tab.id

@@ -20,6 +20,7 @@ export const dailyTaskSchema = z.object({
   order: z.number(),
   projectId: z.string().optional(), // FK -> project.id
   issueKey: z.string().optional(),
+  isBoardKey: z.boolean().optional().catch(undefined), // a bad value must not drop the task
   worktreeSlug: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number()

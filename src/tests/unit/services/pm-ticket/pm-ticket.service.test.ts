@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { spawn, type SpawnOptions } from 'child_process'
+import { spawn, type ChildProcess, type SpawnOptions } from 'child_process'
+import { EventEmitter } from 'events'
 import {
   chmodSync,
   existsSync,
@@ -126,22 +127,25 @@ describe('PmTicketService.create', () => {
     expect((await service.create(request())).ok).toBe(true)
 
     const args = readFileSync(argsFile, 'utf8').trim().split('\n')
-    expect(args).toHaveLength(14)
-    expect(args.slice(0, 9)).toEqual([
+    expect(args).toHaveLength(19)
+    expect(args.slice(0, 12)).toEqual([
       '-p',
       '/ticket-create --headless',
       '--model',
       'haiku',
       '--effort',
       'low',
+      '--no-session-persistence',
+      '--permission-mode',
+      'dontAsk',
       '--output-format',
       'json',
       '--json-schema'
     ])
-    expect(JSON.parse(args[9]).required).toContain('key')
-    expect(args[10]).toBe('--allowedTools')
-    expect(args[11]).toContain('Read(~/.claude/skills/pm-ticket/**)')
-    expect(args.slice(12)).toEqual(['--disallowedTools', 'Edit,Write,Agent'])
+    expect(JSON.parse(args[12]).required).toContain('key')
+    expect(args.slice(13, 16)).toEqual(['--tools', 'Bash,Read', '--allowedTools'])
+    expect(args[16]).toContain('Read(~/.claude/skills/pm-ticket/**)')
+    expect(args.slice(17)).toEqual(['--disallowedTools', 'Edit,Write,Agent'])
   })
 
   it('does not hand a pane identity to the run', async () => {
@@ -197,8 +201,8 @@ describe('PmTicketService.create', () => {
     })
     serviceRunning('exit 127')
     expect(await service.create(request())).toMatchObject({
-      reason: 'exit_code',
-      message: expect.stringContaining('claude command was not found')
+      reason: 'command_not_found',
+      message: 'The claude command was not found.'
     })
   })
 
@@ -239,10 +243,38 @@ describe('PmTicketService.create', () => {
     await waitFor(() => !isAlive(pid))
   })
 
-  it('logs the reason of a failure and never the request', async () => {
+  it('stops a run that floods stdout', async () => {
+    const pidFile = join(root, 'flood.pid')
+    serviceRunning(`echo $$ > '${pidFile}'; printf '%s' '${OUTPUT}'; echo; while :; do echo 0123456789; done`, {
+      maxOutputBytes: 10_000
+    })
+    expect(await service.create(request())).toMatchObject({ ok: false, reason: 'bad_output' })
+    const pid = Number(readFileSync(pidFile, 'utf8'))
+    await waitFor(() => !isAlive(pid))
+  })
+
+  it('lets go of stdout once the run is finished', async () => {
+    let child: ChildProcess | undefined
+    const pidFile = join(root, 'holder.pid')
+    const standIn = (_command: string, _args: readonly string[], options: SpawnOptions) => {
+      child = spawn('/bin/sh', ['-c', `sleep 5 & echo $! > '${pidFile}'; printf '%s' '${OUTPUT}'`], options)
+      return child
+    }
+    service = new PmTicketService({ spawn: standIn as typeof spawn, drainMs: 100 })
+    expect((await service.create(request())).ok).toBe(true)
+    expect(child?.stdout?.destroyed).toBe(true)
+    process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL')
+  })
+
+  it('logs the ref with the key or the reason, and never the request', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    serviceRunning(`printf '%s' '${OUTPUT}'`)
+    await service.create(request())
     serviceRunning('exit 3')
     await service.create(request())
-    expect(warn.mock.calls).toEqual([['[pm-ticket] create failed: exit_code']])
+    expect(info.mock.calls).toEqual([['[pm-ticket] created ABC-42 (ref task-1)']])
+    expect(warn.mock.calls).toEqual([['[pm-ticket] create failed: exit_code (ref task-1)']])
+    info.mockRestore()
   })
 })
 
@@ -311,6 +343,62 @@ describe('PmTicketService link files', () => {
     await new Promise((r) => setTimeout(r, 150))
 
     expect(changes).toEqual(['pane-1'])
+  })
+
+  describe('when the watcher breaks', () => {
+    class FakeWatcher extends EventEmitter {
+      close = vi.fn()
+    }
+    let opened: FakeWatcher[]
+    // Opens a fake watcher; the opens listed in `failing` (0 = the first) throw instead.
+    const fakeWatch = (failing: number[] = []) => {
+      let count = 0
+      return (() => {
+        if (failing.includes(count++)) throw new Error('EMFILE')
+        const watcher = new FakeWatcher()
+        opened.push(watcher)
+        return watcher
+      }) as unknown as PmTicketServiceOptions['watch']
+    }
+
+    beforeEach(() => {
+      opened = []
+      vi.useFakeTimers()
+    })
+    afterEach(() => vi.useRealTimers())
+
+    it('opens it again and reports what changed in between', () => {
+      const changes: string[] = []
+      service = new PmTicketService({ watch: fakeWatch(), reopenMs: 100 })
+      service.watchLinks(dir, (id) => changes.push(id))
+      opened[0].emit('error', new Error('gone'))
+      expect(opened[0].close).toHaveBeenCalled()
+      service.writeLink(dir, 'pane-1', LINK)
+
+      vi.advanceTimersByTime(99)
+      expect(opened).toHaveLength(1)
+      vi.advanceTimersByTime(1)
+      expect(opened).toHaveLength(2)
+      expect(changes).toEqual(['pane-1'])
+    })
+
+    it('waits longer after each failure, up to the limit', () => {
+      service = new PmTicketService({ watch: fakeWatch([0, 1, 2, 3]), reopenMs: 100, reopenMaxMs: 250 })
+      expect(service.watchLinks(dir, () => {})).toBe(false)
+      vi.advanceTimersByTime(100 + 200 + 250 + 249)
+      expect(opened).toHaveLength(0)
+      vi.advanceTimersByTime(1)
+      expect(opened).toHaveLength(1)
+    })
+
+    it('stays closed after dispose', () => {
+      service = new PmTicketService({ watch: fakeWatch(), reopenMs: 100 })
+      service.watchLinks(dir, () => {})
+      opened[0].emit('error', new Error('gone'))
+      service.dispose()
+      vi.advanceTimersByTime(10_000)
+      expect(opened).toHaveLength(1)
+    })
   })
 
   it('stops reporting after dispose', async () => {

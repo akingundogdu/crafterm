@@ -62,10 +62,15 @@ export function buildCreateScript(): string {
     'haiku',
     '--effort',
     'low',
+    '--no-session-persistence',
+    '--permission-mode',
+    'dontAsk',
     '--output-format',
     'json',
     '--json-schema',
     JSON.stringify(RESULT_SCHEMA),
+    '--tools',
+    'Bash,Read',
     '--allowedTools',
     ALLOWED_TOOLS,
     '--disallowedTools',
@@ -82,6 +87,11 @@ export function buildCreatePayload(req: PmTicketCreateRequest): string {
 
 export function isProjectKey(value: string): boolean {
   return PROJECT_KEY.test(value)
+}
+
+// The caller's attempt id is written to the log, so only a plain id gets there.
+export function loggableRef(ref: unknown): string {
+  return typeof ref === 'string' && /^[\w-]{1,64}$/.test(ref) ? ref : 'invalid'
 }
 
 // Same rule as the waiting hook: never a path outside the dir, never a hidden file.
@@ -108,6 +118,7 @@ const MESSAGES: Record<PmTicketFailureReason, string> = {
   project_path: "The project's folder does not exist.",
   spawn_failed: 'The shell for the ticket run could not start.',
   timeout: 'Creating the ticket took too long and was stopped.',
+  command_not_found: 'The claude command was not found.',
   exit_code: 'The ticket run ended with an error.',
   bad_output: 'The ticket run returned no readable result.',
   claude_error: 'Claude reported an error.',

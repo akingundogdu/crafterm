@@ -369,6 +369,7 @@ export interface SavedState {
       order: number
       projectId?: string
       issueKey?: string
+      isBoardKey?: boolean
       createdAt: number
       updatedAt: number
     }[]
@@ -384,6 +385,21 @@ export interface SavedState {
     archived?: boolean
     createdAt: number
     updatedAt: number
+  }[]
+  // PM ticket creations without a finished submit, one per project key.
+  pmTicketAttempts?: {
+    id: string
+    ref: string
+    firstTryAt: string
+    text: string
+    created: {
+      key: string
+      taskId: string
+      projectId: string
+      release: string | null
+      title: string
+      slug: string
+    } | null
   }[]
   askProjectOnNew?: boolean // ask which project to open on a new terminal
   bindings?: Record<string, string> // keybinding overrides

@@ -24,6 +24,7 @@ import { setReminders } from '@models/reminder'
 import { setTimeEntries } from '@models/time-entry'
 import { setMeetingNotes } from '@models/meeting-note'
 import { setDailyPlan } from '@models/daily-plan'
+import { pmTicketAttemptSchema, setPmTicketAttempts } from '@models/pm-ticket-attempt'
 import { setDbTree } from '@models/db-tree'
 import { persistence } from './persistence.service'
 import { parseWorkStatuses } from '@views/work-status/work-status'
@@ -236,6 +237,8 @@ export function loadSettings(saved: SavedState): void {
   }
   if (Array.isArray(saved.meetingNotes))
     setMeetingNotes(validateRows(saved.meetingNotes, meetingNoteSchema, 'meeting-note'))
+  if (Array.isArray(saved.pmTicketAttempts))
+    setPmTicketAttempts(validateRows(saved.pmTicketAttempts, pmTicketAttemptSchema, 'pm-ticket-attempt'))
   if (typeof saved.askProjectOnNew === 'boolean') settings.askProjectOnNew = saved.askProjectOnNew
   if (saved.tabDisplay && typeof saved.tabDisplay === 'object') {
     const td = saved.tabDisplay
