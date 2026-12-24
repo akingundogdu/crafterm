@@ -10,6 +10,9 @@ const newTab = vi.fn()
 const showSpotlight = vi.fn()
 const writePastedImage = vi.fn()
 const setTabWorkStatus = vi.fn()
+const createTicket = vi.fn()
+const writeLink = vi.fn()
+let uidSeq = 0
 
 const projects: ProjectNode[] = []
 const tags: DailyPlanTag[] = []
@@ -23,7 +26,7 @@ vi.mock('@views/state/spine', () => ({
     ]
   }
 }))
-vi.mock('@views/lib/uid', () => ({ uid: (prefix: string) => `${prefix}-1` }))
+vi.mock('@views/lib/uid', () => ({ uid: (prefix: string) => `${prefix}-${++uidSeq}` }))
 vi.mock('@repositories', () => ({
   dailyTaskRepo: { upsert: (t: DailyPlanTask) => upsert(t) },
   dailyTagRepo: { getAll: () => tags }
@@ -50,7 +53,11 @@ vi.mock('@views/components/dialog/confirm', () => ({
 }))
 vi.mock('@services', () => ({
   gitService: { branchesAt: (cwd: string) => branchesAt(cwd) },
-  fsService: { writePastedImage: (...args: unknown[]) => writePastedImage(...args) }
+  fsService: { writePastedImage: (...args: unknown[]) => writePastedImage(...args) },
+  pmTicketService: {
+    create: (...args: unknown[]) => createTicket(...args),
+    writeLink: (...args: unknown[]) => writeLink(...args)
+  }
 }))
 vi.mock('@views/commands/commands', () => ({
   newTab: () => newTab(),
@@ -615,39 +622,28 @@ describe('the composer labels', () => {
   })
 })
 
-const CREATE_PREAMBLE =
-  'Before you start: create a ticket for this work on the PianoPal PM board with the pianopal-pm tools. Call pm_list_projects and use the PM project that matches the Crafterm project "alpha" (/repos/alpha); if no project clearly matches, ask me which one before creating anything. Write the ticket title and description from the request below. Send an idempotencyKey. Reply with the new ticket key, then start the work.'
+const CREATED_PREAMBLE =
+  'This work is PianoPal PM ticket ALP-42. The ticket is already created, In Progress and linked to this terminal. Use the pm-ticket skill for its status changes. Do not create another ticket.'
 const KEY_PREAMBLE =
-  'This work comes from PianoPal PM ticket PP-12. Before you start, read it with the pianopal-pm tools (pm_list_projects, then find it with pm_list_tasks or pm_get_task) and use its title, description and checklist as the requirements, together with the request below.'
+  'Run "/ticket-start PP-12" first: it links the ticket to this terminal and moves it to In Progress. This work comes from PianoPal PM ticket PP-12. Before you start, read it with the pianopal-pm tools (pm_list_projects, then find it with pm_list_tasks or pm_get_task) and use its title, description and checklist as the requirements, together with the request below.'
 
 describe('buildPmPreamble', () => {
-  const alpha = { projectName: 'alpha', projectPath: '/repos/alpha' }
-
-  it('is empty when neither a create nor a key is set', () => {
-    expect(buildPmPreamble({ ...alpha, createTicket: false, ticketKey: '' })).toBe('')
+  it('is empty when no ticket is involved', () => {
+    expect(buildPmPreamble({ createdKey: null, existingKey: '' })).toBe('')
+    expect(buildPmPreamble({ createdKey: null, existingKey: '   ' })).toBe('')
   })
 
-  it('asks for a new PM ticket, naming the Crafterm project and its path', () => {
-    expect(buildPmPreamble({ ...alpha, createTicket: true, ticketKey: '' })).toBe(CREATE_PREAMBLE)
+  it('names the ticket that was created for the work', () => {
+    expect(buildPmPreamble({ createdKey: 'ALP-42', existingKey: '' })).toBe(CREATED_PREAMBLE)
+    expect(buildPmPreamble({ createdKey: 'ALP-42', existingKey: '   ' })).toBe(CREATED_PREAMBLE)
   })
 
-  it('reads an existing PM ticket by its key', () => {
-    expect(buildPmPreamble({ ...alpha, createTicket: false, ticketKey: 'PP-12' })).toBe(KEY_PREAMBLE)
+  it('starts an existing ticket by its key, trimmed', () => {
+    expect(buildPmPreamble({ createdKey: null, existingKey: '  PP-12 ' })).toBe(KEY_PREAMBLE)
   })
 
-  it('lets an existing key win over the create request', () => {
-    const text = buildPmPreamble({ ...alpha, createTicket: true, ticketKey: 'PP-12' })
-    expect(text).toBe(KEY_PREAMBLE)
-    expect(text).not.toContain('create a ticket')
-  })
-
-  it('treats a whitespace-only key as no key', () => {
-    expect(buildPmPreamble({ ...alpha, createTicket: true, ticketKey: '   ' })).toBe(CREATE_PREAMBLE)
-    expect(buildPmPreamble({ ...alpha, createTicket: false, ticketKey: '   ' })).toBe('')
-  })
-
-  it('trims the key it writes into the instruction', () => {
-    expect(buildPmPreamble({ ...alpha, createTicket: false, ticketKey: '  PP-12 ' })).toBe(KEY_PREAMBLE)
+  it('lets an existing key win over a created one', () => {
+    expect(buildPmPreamble({ createdKey: 'ALP-42', existingKey: 'PP-12' })).toBe(KEY_PREAMBLE)
   })
 })
 
@@ -688,6 +684,16 @@ describe('the work status and PM entries', () => {
       isOn: true
     })
     expect(slashItemsFor('pm-ticket', [], { isPmTicketMode: true })[0]).toMatchObject({ kind: 'pm-ticket', isOn: true })
+  })
+
+  it('offers /ticket-create as another name for the /create-pm-ticket toggle', () => {
+    const on = slashItemsFor('ticket-create', [], { isCreatePmTicket: true })
+    expect(on.map((i) => [i.label, i.kind, i.isOn])).toEqual([['ticket-create', 'create-pm-ticket', true]])
+
+    store.applySlash(slashItemsFor('ticket-create')[0], '/ticket-create', 14)
+    expect(store.isCreatePmTicket).toBe(true)
+    store.applySlash(slashItemsFor('create-pm-ticket')[0], '/create-pm-ticket', 17)
+    expect(store.isCreatePmTicket).toBe(false)
   })
 
   it('picking a status from the "/" menu sets it and cuts the token out', () => {
@@ -764,20 +770,6 @@ describe('the work status and PM entries', () => {
     expect(getPmTicketKeyDraft()).toBe('')
   })
 
-  it('adds the create instruction to the prompt, not to the ticket', async () => {
-    projects.push(project('p1', 'alpha', 'ALP'))
-    await store.refresh()
-    openTaskInTerminal.mockResolvedValue('tab-1')
-    store.toggleCreatePmTicket()
-
-    await store.submit('fix the header')
-
-    const task = upsert.mock.calls[0][0] as DailyPlanTask
-    expect(task.title).toBe('fix the header')
-    expect(task.description).toBeUndefined()
-    expect(openTaskInTerminal.mock.calls[0][3]).toMatchObject({ promptPreamble: CREATE_PREAMBLE })
-  })
-
   it('sends the key instruction, and the key wins over the create request', async () => {
     projects.push(project('p1', 'alpha', 'ALP'))
     await store.refresh()
@@ -789,6 +781,8 @@ describe('the work status and PM entries', () => {
     await store.submit('fix the header')
 
     expect(openTaskInTerminal.mock.calls[0][3]).toMatchObject({ promptPreamble: KEY_PREAMBLE })
+    expect(createTicket).not.toHaveBeenCalled()
+    expect((upsert.mock.calls[0][0] as DailyPlanTask).issueKey).toBeUndefined()
   })
 
   it('adds no instruction when no PM choice is set', async () => {
@@ -902,5 +896,248 @@ describe('the model, effort and ultrathink picks', () => {
     expect(store.model).toBe('opus')
     expect(store.effort).toBe('high')
     expect(store.isUltrathink).toBe(true)
+  })
+})
+
+describe('creating the PM ticket first', () => {
+  const TICKET = {
+    key: 'ALP-42',
+    taskId: '11111111-1111-4111-8111-111111111111',
+    projectId: '22222222-2222-4222-8222-222222222222',
+    release: '3.0.0',
+    title: 'Add a settings screen',
+    slug: 'Add settings screen'
+  }
+  const { title: _title, slug: _slug, ...LINK } = TICKET
+  const TIMEOUT = { ok: false, reason: 'timeout', message: 'It took too long.' }
+  const TEXT = 'please build the new settings screen'
+
+  const requestOf = (call: number) => createTicket.mock.calls[call][0]
+  const filedTask = (): DailyPlanTask => upsert.mock.calls[0][0]
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    projects.length = 0
+    tags.length = 0
+    store.clearLabels()
+    attachmentsStore.clear()
+    branchesAt.mockResolvedValue(['main', 'develop'])
+    promptConfirm.mockResolvedValue(true)
+    openTaskInTerminal.mockResolvedValue('tab-1')
+    createTicket.mockResolvedValue({ ok: true, ticket: TICKET })
+    writeLink.mockResolvedValue(true)
+    projects.push(project('p1', 'alpha', 'ALP'))
+    store.projectId = null
+    store.setMode('worktree')
+    store.clearStatus()
+    store.isPmTicketMode = false
+    store.setPmTicketKey('')
+    resetTicketMeta()
+    setDraft('')
+    await store.refresh()
+    setDraft(TEXT)
+    syncTitleFromPrompt(TEXT)
+    store.isCreatePmTicket = true
+  })
+
+  it('asks for the ticket with everything the run needs, before anything is filed', async () => {
+    store.setBaseBranch('develop')
+    createTicket.mockImplementation(async () => {
+      expect(upsert).not.toHaveBeenCalled()
+      expect(openTaskInTerminal).not.toHaveBeenCalled()
+      return { ok: true, ticket: TICKET }
+    })
+
+    await store.submit(TEXT)
+
+    expect(createTicket).toHaveBeenCalledTimes(1)
+    expect(requestOf(0)).toEqual({
+      cwd: '/repos/alpha',
+      request: TEXT,
+      title: 'please build the new',
+      projectKey: 'ALP',
+      base: 'develop',
+      ref: expect.stringMatching(/^task-/),
+      retrySince: null
+    })
+  })
+
+  it('sends the attachment paths along with the text', async () => {
+    writePastedImage.mockResolvedValue('/tmp/batch/image-1.png')
+    await attachmentsStore.add([
+      { name: 'clip', type: 'image/png', arrayBuffer: async () => new Uint8Array([1]).buffer } as unknown as File
+    ])
+    await store.submit(TEXT)
+    expect(requestOf(0).request).toBe(`${TEXT}\n\nAttached image:\nimage-1: /tmp/batch/image-1.png`)
+  })
+
+  it('files the task under the ticket, keeps the original text and launches it', async () => {
+    await expect(store.submit(TEXT)).resolves.toBe(true)
+
+    expect(filedTask()).toMatchObject({
+      id: requestOf(0).ref,
+      issueKey: 'ALP-42',
+      title: 'Add a settings screen',
+      description: TEXT,
+      worktreeSlug: 'add-settings-screen'
+    })
+    const [task, , isWorktree, opts] = openTaskInTerminal.mock.calls[0]
+    expect(task).toBe(filedTask())
+    expect(isWorktree).toBe(true)
+    expect(opts.promptPreamble).toBe(CREATED_PREAMBLE)
+    expect(store.isCreatePmTicket).toBe(false)
+    expect(getDraft()).toBe('')
+  })
+
+  it('links the new pane to the ticket', async () => {
+    await store.submit(TEXT)
+    openTaskInTerminal.mock.calls[0][3].onPaneReady('stable-1')
+    expect(writeLink).toHaveBeenCalledWith('stable-1', LINK)
+  })
+
+  it('works the same in local mode', async () => {
+    store.setMode('local')
+    await store.submit(TEXT)
+    expect(filedTask().issueKey).toBe('ALP-42')
+    expect(openTaskInTerminal.mock.calls[0][2]).toBe(false)
+  })
+
+  it('keeps a branch typed by hand, and only that', async () => {
+    setBranchDraft('my branch')
+    await store.submit(TEXT)
+    expect(filedTask().worktreeSlug).toBe('my-branch')
+
+    vi.clearAllMocks()
+    store.isCreatePmTicket = true
+    setBranchDraft('my branch')
+    setTitleDraft('another title') // re-derives the branch, so it is no longer hand-typed
+    await store.submit(TEXT)
+    expect(filedTask().worktreeSlug).toBe('add-settings-screen')
+  })
+
+  it('reports progress for the whole wait, refuses a second submit and keeps the picks on a re-show', async () => {
+    let answer!: (result: unknown) => void
+    createTicket.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    store.setBaseBranch('develop')
+
+    const pending = store.submit(TEXT)
+    expect(store.isCreatingTicket).toBe(true)
+    await expect(store.submit(TEXT)).resolves.toBe(false)
+    await store.refresh()
+    expect(store.baseBranch).toBe('develop')
+
+    answer({ ok: true, ticket: TICKET })
+    await pending
+    expect(store.isCreatingTicket).toBe(false)
+    expect(createTicket).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens and files nothing on a failure, and keeps the draft and every pick', async () => {
+    tags.push(tag('t1', 'urgent'))
+    store.toggleLabel('t1')
+    store.setStatus('review')
+    store.setBaseBranch('develop')
+    writePastedImage.mockResolvedValue('/tmp/batch/image-1.png')
+    await attachmentsStore.add([
+      { name: 'clip', type: 'image/png', arrayBuffer: async () => new Uint8Array([1]).buffer } as unknown as File
+    ])
+    setBranchDraft('my-branch')
+    createTicket.mockResolvedValue(TIMEOUT)
+
+    await expect(store.submit(TEXT)).resolves.toBe(false)
+
+    expect(upsert).not.toHaveBeenCalled()
+    expect(openTaskInTerminal).not.toHaveBeenCalled()
+    expect(promptConfirm.mock.calls[0][0]).toMatchObject({
+      title: 'Ticket not created',
+      message: expect.stringContaining('It took too long.')
+    })
+    expect(getDraft()).toBe(TEXT)
+    expect(getTitleDraft()).toBe('please build the new')
+    expect(getBranchDraft()).toBe('my-branch')
+    expect(attachmentsStore.items).toHaveLength(1)
+    expect(store).toMatchObject({
+      isCreatePmTicket: true,
+      statusId: 'review',
+      baseBranch: 'develop',
+      mode: 'worktree',
+      isBusy: false,
+      isCreatingTicket: false
+    })
+    expect(store.isLabelOn('t1')).toBe(true)
+    // Leaving the start screen and coming back re-reads the branches, not the pick.
+    await store.refresh()
+    expect(store.baseBranch).toBe('develop')
+  })
+
+  it('treats a rejected call like any other failure', async () => {
+    createTicket.mockRejectedValue(new Error('ipc gone'))
+    await expect(store.submit(TEXT)).resolves.toBe(false)
+    expect(promptConfirm).toHaveBeenCalledTimes(1)
+    expect(store.isBusy).toBe(false)
+  })
+
+  it('retries with the same ref and the time of the first try, also after the text changed', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-01-02T03:04:05.000Z'))
+      createTicket.mockResolvedValueOnce(TIMEOUT).mockResolvedValueOnce(TIMEOUT)
+      await store.submit(TEXT)
+      vi.setSystemTime(new Date('2026-01-02T03:10:00.000Z'))
+      setDraft(TEXT + ' please')
+      await store.submit(TEXT + ' please')
+      vi.setSystemTime(new Date('2026-01-02T03:20:00.000Z'))
+      await store.submit(TEXT + ' please')
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const ref = requestOf(0).ref
+    expect([0, 1, 2].map((i) => requestOf(i).ref)).toEqual([ref, ref, ref])
+    expect([0, 1, 2].map((i) => requestOf(i).retrySince)).toEqual([
+      null,
+      '2026-01-02T03:04:05.000Z',
+      '2026-01-02T03:04:05.000Z'
+    ])
+    expect(filedTask().id).toBe(ref)
+  })
+
+  it('starts over with a new ref after a success', async () => {
+    createTicket.mockResolvedValueOnce(TIMEOUT)
+    await store.submit(TEXT)
+    await store.submit(TEXT)
+    store.isCreatePmTicket = true
+    await store.submit('the next piece of work')
+
+    expect(requestOf(2).ref).not.toBe(requestOf(0).ref)
+    expect(requestOf(2).retrySince).toBeNull()
+  })
+
+  it('starts over with a new ref once the draft was emptied', async () => {
+    createTicket.mockResolvedValueOnce(TIMEOUT)
+    await store.submit(TEXT)
+    setDraft('')
+    setDraft('something else')
+    await store.submit('something else')
+
+    expect(requestOf(1).ref).not.toBe(requestOf(0).ref)
+    expect(requestOf(1).retrySince).toBeNull()
+  })
+
+  it('reuses a created ticket when only the terminal failed to open', async () => {
+    openTaskInTerminal.mockRejectedValueOnce(new Error('spawn failed'))
+    await expect(store.submit(TEXT)).rejects.toThrow('spawn failed')
+
+    await expect(store.submit(TEXT)).resolves.toBe(true)
+
+    expect(createTicket).toHaveBeenCalledTimes(1)
+    expect(upsert.mock.calls[1][0]).toMatchObject({ id: filedTask().id, issueKey: 'ALP-42' })
+  })
+
+  it('creates no ticket with the toggle off', async () => {
+    store.isCreatePmTicket = false
+    await store.submit(TEXT)
+    expect(createTicket).not.toHaveBeenCalled()
+    expect(openTaskInTerminal.mock.calls[0][3].onPaneReady).toBeUndefined()
   })
 })

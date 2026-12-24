@@ -39,6 +39,7 @@ import type {
   StatuslineStatus,
   StatuslineResult
 } from './statusline/statusline.types'
+import type { PmTicketCreateRequest, PmTicketLink, PmTicketResult } from './pm-ticket/pm-ticket.types'
 import type { NbNode } from './notebook/notebook.types'
 import type { PlanForBranch, PlanScanEntry } from './plans/plans.types'
 import type { DbConfig, DbObjects, DbColumns, DbResult } from './db/db.types'
@@ -166,6 +167,12 @@ export const Channel = {
     Uninstall: 'statusline:uninstall',
     Read: 'statusline:read',
     Remove: 'statusline:remove'
+  },
+  PmTicket: {
+    Create: 'pmTicket:create',
+    WriteLink: 'pmTicket:writeLink',
+    ReadLinks: 'pmTicket:readLinks',
+    LinkChanged: 'pmTicket:linkChanged'
   },
   Notebook: {
     Tree: 'notebook:tree',
@@ -408,6 +415,13 @@ export const channels = {
   [Channel.Statusline.Uninstall]: rpc<void, StatuslineResult>(),
   [Channel.Statusline.Read]: rpc<{ stableIds: string[] }, Record<string, StatuslineSnapshot>>(),
   [Channel.Statusline.Remove]: msg<{ stableId: string }>(),
+
+  // ── pmTicket (create a PM ticket headlessly; the pane → ticket link files) ──
+  [Channel.PmTicket.Create]: rpc<PmTicketCreateRequest, PmTicketResult>(),
+  [Channel.PmTicket.WriteLink]: rpc<{ paneStableId: string; link: PmTicketLink }, boolean>(),
+  [Channel.PmTicket.ReadLinks]: rpc<{ paneStableIds: string[] }, Record<string, PmTicketLink>>(),
+  // `link` is null when the file was removed or no longer holds a valid link.
+  [Channel.PmTicket.LinkChanged]: evt<{ paneStableId: string; link: PmTicketLink | null }>(),
 
   // ── notebook ──
   [Channel.Notebook.Tree]: rpc<void, NbNode[]>(),

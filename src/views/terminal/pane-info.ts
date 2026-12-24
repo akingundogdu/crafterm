@@ -6,6 +6,7 @@ import { claudeService, terminalService, plansService , paneService } from '@ser
 import { mirrorPaneTitleToTab, unlockTitlesForSessionRename } from './osc-title'
 import { looksLikeClaudeQuestion, syncPaneStatus } from './activity-detection'
 import { updatePaneStatus } from './status-bar'
+import { syncPmTicketChip } from './pm-ticket-link'
 
 // A plan belongs to a pane when its `--pane-<uuid>` tag matches the pane's
 // stableId, or its trailing `-<sessionId>` matches the Claude session id this
@@ -219,4 +220,5 @@ export function refreshPaneDailyTask(paneId: string): void {
     chip.textContent = ''
     chip.style.display = 'none'
   }
+  syncPmTicketChip(pane)
 }

@@ -4,7 +4,7 @@ export type ComposerMode = 'local' | 'worktree'
 
 // What a "/" entry does when picked: switch the project, the plan/build mode, the
 // run mode, toggle one of the ticket's labels, set the terminal's work status, or
-// toggle a PianoPal PM ticket instruction.
+// toggle one of the PianoPal PM ticket choices.
 export type SlashKind =
   | 'project'
   | 'plan'

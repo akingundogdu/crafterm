@@ -44,6 +44,7 @@ import { TerminalController } from '@services/terminal/terminal.main'
 import { SystemController } from '@services/system/system.main'
 import { ProfilerController } from '@services/profiler/profiler.main'
 import { StatuslineController } from '@services/statusline/statusline.main'
+import { PmTicketController } from '@services/pm-ticket/pm-ticket.main'
 import { emit, Channel } from '@services/channels.main'
 import {
   createMainWindow,
@@ -92,7 +93,8 @@ const services: BaseService[] = [
   new TerminalController(), // pty:* / proc:* — terminal + background processes
   new SystemController(), // system:* — machine CPU/memory + top processes
   new ProfilerController(), // profiler:* — performance log for a long session
-  new StatuslineController() // statusline:* — Claude statusline bridge (context usage per pane)
+  new StatuslineController(), // statusline:* — Claude statusline bridge (context usage per pane)
+  new PmTicketController() // pmTicket:* — headless ticket creation + pane → ticket links
 ]
 for (const service of services) {
   service.setup?.()

@@ -10,7 +10,8 @@ import { promptConfirm } from '@views/components/dialog/confirm'
 import { newTab, setTabWorkStatus } from '@views/commands/commands'
 import { showSpotlight } from '@views/screens/spotlight/spotlight'
 import { findWorkStatus, resolveWorkStatuses } from '@views/work-status/work-status'
-import { gitService } from '@services'
+import { gitService, pmTicketService } from '@services'
+import type { PmTicket, PmTicketResult } from '@services/pm-ticket/pm-ticket.types'
 import { effortsForModel, resolveEffort, type ClaudeEffort, type ClaudeModel } from '@views/lib/claude-launch'
 import attachmentsStore, { withAttachmentPaths } from './composer-attachments.store'
 import type { ComposerMode, SlashItem } from './agent-composer.types'
@@ -62,7 +63,9 @@ export function slashQueryAt(text: string, caret: number): { query: string; star
   return { query: match[1], start: before.length - match[1].length - 1 }
 }
 
-// The PianoPal PM entries. The ids double as the words typed after the "/".
+// The PianoPal PM entries. The ids double as the words typed after the "/". The two create
+// entries are two names for the same toggle.
+export const TICKET_CREATE_ITEM = 'ticket-create'
 export const PM_CREATE_ITEM = 'create-pm-ticket'
 export const PM_KEY_ITEM = 'pm-ticket'
 export const PM_CREATE_DETAIL = 'Open a PianoPal PM ticket before starting'
@@ -114,13 +117,13 @@ export function slashItemsFor(
   }))
 
   const pm: SlashItem[] = [
-    {
-      id: PM_CREATE_ITEM,
-      kind: 'create-pm-ticket',
-      label: PM_CREATE_ITEM,
+    ...[TICKET_CREATE_ITEM, PM_CREATE_ITEM].map((name) => ({
+      id: name,
+      kind: 'create-pm-ticket' as const,
+      label: name,
       detail: PM_CREATE_DETAIL,
       isOn: !!picks.isCreatePmTicket
-    },
+    })),
     { id: PM_KEY_ITEM, kind: 'pm-ticket', label: PM_KEY_ITEM, detail: PM_KEY_DETAIL, isOn: !!picks.isPmTicketMode }
   ]
 
@@ -140,25 +143,23 @@ export function slashItemsFor(
 export function textWithoutSlash(text: string, start: number, caret: number): { text: string; caret: number } {
   return { text: text.slice(0, start) + text.slice(caret), caret: start }
 }
+
 export interface PmPreambleInput {
-  createTicket: boolean
-  ticketKey: string
-  projectName: string
-  projectPath: string
+  // The key of the ticket Crafterm just created for this work, or null.
+  createdKey: string | null
+  // The key of an existing ticket the user typed; whitespace-only counts as none.
+  existingKey: string
 }
 
-// The instruction block that starts the prompt Claude receives when a PianoPal PM
-// ticket is involved. Crafterm calls no API and reads no key: this text only asks the
-// Claude session to use its own pianopal-pm tools. An existing ticket key wins over
-// the create request, so a ticket is never duplicated. A whitespace-only key counts
-// as no key. Returns '' when neither applies.
-export function buildPmPreamble({ createTicket, ticketKey, projectName, projectPath }: PmPreambleInput): string {
-  const key = ticketKey.trim()
+// The instruction block that starts the prompt Claude receives when a PianoPal PM ticket
+// is involved. An existing ticket key wins over a created one. Returns '' for neither.
+export function buildPmPreamble({ createdKey, existingKey }: PmPreambleInput): string {
+  const key = existingKey.trim()
   if (key) {
-    return `This work comes from PianoPal PM ticket ${key}. Before you start, read it with the pianopal-pm tools (pm_list_projects, then find it with pm_list_tasks or pm_get_task) and use its title, description and checklist as the requirements, together with the request below.`
+    return `Run "/ticket-start ${key}" first: it links the ticket to this terminal and moves it to In Progress. This work comes from PianoPal PM ticket ${key}. Before you start, read it with the pianopal-pm tools (pm_list_projects, then find it with pm_list_tasks or pm_get_task) and use its title, description and checklist as the requirements, together with the request below.`
   }
-  if (createTicket) {
-    return `Before you start: create a ticket for this work on the PianoPal PM board with the pianopal-pm tools. Call pm_list_projects and use the PM project that matches the Crafterm project "${projectName}" (${projectPath}); if no project clearly matches, ask me which one before creating anything. Write the ticket title and description from the request below. Send an idempotencyKey. Reply with the new ticket key, then start the work.`
+  if (createdKey) {
+    return `This work is PianoPal PM ticket ${createdKey}. The ticket is already created, In Progress and linked to this terminal. Use the pm-ticket skill for its status changes. Do not create another ticket.`
   }
   return ''
 }
@@ -206,7 +207,20 @@ export function getDraftCaret(): number {
 export function setDraft(text: string, caret = text.length): void {
   draft = text
   draftCaret = caret
+  if (!text.trim()) ticketAttempt = null
 }
+
+// The PM ticket creation of the current draft. A run that failed or timed out may still
+// have created its ticket, and a ticket cannot be deleted, so every retry of the draft
+// carries the same `ref` and the time of the FIRST try: the run then looks for that
+// ticket before it creates one. Lives until a submit succeeds or the draft is emptied;
+// editing the text keeps it. `created` holds a ticket whose terminal then failed to open.
+interface TicketAttempt {
+  ref: string
+  firstTryAt: string
+  created: PmTicket | null
+}
+let ticketAttempt: TicketAttempt | null = null
 
 // Push the current draft (and caret) into the textarea. The box is uncontrolled and
 // gea's onAfterRender is mount-only, so a re-shown composer keeps the textarea's stale
@@ -226,6 +240,9 @@ export function seedDraftInto(input: HTMLTextAreaElement): void {
 let titleDraft = ''
 let branchDraft = ''
 let isTitleTouched = false
+// Whether the branch box holds what the user typed, not a slug derived from the title. A
+// created ticket's own slug replaces a derived branch, never a typed one.
+let isBranchTouched = false
 
 export function getTitleDraft(): string {
   return titleDraft
@@ -253,6 +270,7 @@ export function syncTitleFromPrompt(text: string): void {
   if (title === titleDraft) return
   titleDraft = title
   branchDraft = sanitizeSlug(title)
+  isBranchTouched = false
 }
 
 // A hand-edited title breaks the prompt→title bond and re-derives the branch — the
@@ -261,6 +279,7 @@ export function setTitleDraft(text: string): void {
   isTitleTouched = true
   titleDraft = text
   branchDraft = sanitizeSlug(text)
+  isBranchTouched = false
 }
 
 // A hand-edited branch keeps its slug shape but does NOT break the title→branch
@@ -268,6 +287,7 @@ export function setTitleDraft(text: string): void {
 // can write it back into the input.
 export function setBranchDraft(text: string): string {
   branchDraft = liveSlug(text)
+  isBranchTouched = true
   return branchDraft
 }
 
@@ -275,6 +295,7 @@ export function resetTicketMeta(): void {
   titleDraft = ''
   branchDraft = ''
   isTitleTouched = false
+  isBranchTouched = false
 }
 
 // Push the meta drafts into the (uncontrolled) title + branch inputs — the meta
@@ -291,6 +312,17 @@ let pmKeyDraft = ''
 
 export function getPmTicketKeyDraft(): string {
   return pmKeyDraft
+}
+
+export const TICKET_PROGRESS = 'Creating the ticket…'
+export const TICKET_FAILED_TITLE = 'Ticket not created'
+const TICKET_NO_ANSWER = 'The ticket run gave no answer.'
+const TICKET_RETRY_HINT = 'Nothing was opened and your draft is kept. Press ⌘↵ to try again.'
+
+// Tie the new terminal to its ticket the moment the pane exists, so the link is there
+// before Claude starts in it.
+function linkPaneTo({ key, taskId, projectId, release }: PmTicket): (paneStableId: string) => void {
+  return (paneStableId) => void pmTicketService.writeLink(paneStableId, { key, taskId, projectId, release })
 }
 
 async function showMessage(title: string, message: string): Promise<void> {
@@ -311,13 +343,16 @@ class AgentComposerStore extends Store {
   isUltrathink = false
   // The work status the new terminal gets (a configured WorkStatus id), or null.
   statusId: string | null = null
-  // "/create-pm-ticket": ask the Claude session to file a PianoPal PM ticket first.
+  // "Create ticket" ("/ticket-create", "/create-pm-ticket"): create a PianoPal PM ticket
+  // before the terminal opens; its key names the task, the branch and the terminal.
   isCreatePmTicket = false
   // "/pm-ticket": shows the PM ticket key input. hasPmTicketKey mirrors whether that
   // input holds a non-blank key (the draft itself is not reactive).
   isPmTicketMode = false
   hasPmTicketKey = false
   isBusy = false
+  // The PM ticket is being created (about half a minute): the composer is disabled.
+  isCreatingTicket = false
   // The Daily Plan tags the filed ticket carries. `labels` is a snapshot of the tag
   // repo (which is not a reactive source) re-read on every refresh, so the dropdown
   // and the "/" menu pick up a tag added on the board meanwhile; `labelIds` is the
@@ -406,6 +441,8 @@ class AgentComposerStore extends Store {
   // every time the empty state is shown, so a project added in the meantime shows up
   // — and a removed one doesn't stay selected.
   async refresh(): Promise<void> {
+    // Re-shown while a ticket is being created: the picks belong to that submit.
+    if (this.isCreatingTicket) return
     const projects = projectTree(state.tree).map((entry) => entry.p).filter((p) => p.path)
     if (!projects.some((p) => p.id === this.projectId)) {
       this.projectId = projects[0]?.id ?? null
@@ -469,6 +506,8 @@ class AgentComposerStore extends Store {
       branches = []
     }
     this.branches = branches
+    // A draft waiting for its ticket retry keeps the base it was submitted with.
+    if (ticketAttempt && branches.includes(this.baseBranch)) return
     this.baseBranch = branches.includes(DEFAULT_BASE) ? DEFAULT_BASE : branches[0] ?? DEFAULT_BASE
   }
 
@@ -552,8 +591,46 @@ class AgentComposerStore extends Store {
     this.setPmTicketKey('')
   }
 
+  // Create the PM ticket for the current draft (see TicketAttempt). Null when it failed;
+  // the reason has been shown by then and the draft and picks are untouched.
+  private async createTicket(project: ProjectNode, projectKey: string, request: string): Promise<PmTicket | null> {
+    const created = ticketAttempt?.created
+    if (created?.key.startsWith(`${projectKey}-`)) return created
+    const retrySince = ticketAttempt?.firstTryAt ?? null
+    const attempt: TicketAttempt = ticketAttempt ?? {
+      ref: uid('task'),
+      firstTryAt: new Date().toISOString(),
+      created: null
+    }
+    ticketAttempt = attempt
+    this.isCreatingTicket = true
+    let result: PmTicketResult | null = null
+    try {
+      result = await pmTicketService.create({
+        cwd: project.path,
+        request,
+        title: getTitleDraft().trim(),
+        projectKey,
+        base: this.baseBranch,
+        ref: attempt.ref,
+        retrySince
+      })
+    } catch {
+      result = null
+    } finally {
+      this.isCreatingTicket = false
+    }
+    if (result?.ok) {
+      attempt.created = result.ticket
+      return result.ticket
+    }
+    await showMessage(TICKET_FAILED_TITLE, `${result?.message ?? TICKET_NO_ANSWER} ${TICKET_RETRY_HINT}`)
+    return null
+  }
+
   // File the typed text as a ticket in the selected project and hand it to a Claude
-  // terminal — in a worktree branched off the chosen base, or in the project itself.
+  // terminal — in a worktree branched off the chosen base, or in the project itself. With
+  // "Create ticket" on, the PM ticket comes first and gives the task its key and title.
   // Returns true when the ticket was filed (the prompt was consumed), so the view
   // knows to clear the textarea; a refused submit keeps the text for another try.
   async submit(text: string): Promise<boolean> {
@@ -566,7 +643,8 @@ class AgentComposerStore extends Store {
     }
     // openTaskInTerminal needs an issue key (the worktree branch is named after it),
     // so check the prefix before filing a ticket we'd have to abandon.
-    if (!project.issueKeyPrefix?.trim()) {
+    const projectKey = project.issueKeyPrefix?.trim()
+    if (!projectKey) {
       await showMessage(
         'No issue key prefix',
         `Set an issue key prefix on “${project.name}” (project settings) so tickets can be keyed.`
@@ -576,21 +654,30 @@ class AgentComposerStore extends Store {
 
     this.isBusy = true
     try {
+      // Pasted images are files on disk by now; their paths ride at the end of the
+      // description, which is how the Claude session gets at the pictures. The title
+      // is derived from the TYPED text only, so an attachment never leaks into it.
+      const full = withAttachmentPaths(typed, attachmentsStore.entries)
+      const existingKey = this.isPmTicketMode ? getPmTicketKeyDraft().trim() : ''
+      let ticket: PmTicket | null = null
+      if (this.isCreatePmTicket && !existingKey) {
+        ticket = await this.createTicket(project, projectKey, full)
+        if (!ticket) return false
+      }
+
       const now = Date.now()
       const date = todayKey()
       // The title box (auto-filled from the prompt, hand-editable) labels the ticket;
       // the full prompt rides in the description so openTaskInTerminal still hands
       // Claude everything that was typed. An emptied title falls back to the prompt.
-      const title = getTitleDraft().trim() || typed.slice(0, COMPOSER_TITLE_MAX)
-      // Pasted images are files on disk by now; their paths ride at the end of the
-      // description, which is how the Claude session gets at the pictures. The title
-      // is derived from the TYPED text only, so an attachment never leaks into it.
-      const full = withAttachmentPaths(typed, attachmentsStore.entries)
-      const slug = sanitizeSlug(getBranchDraft())
+      const title = ticket?.title ?? (getTitleDraft().trim() || typed.slice(0, COMPOSER_TITLE_MAX))
+      const slug =
+        ticket && !(isBranchTouched && branchDraft) ? sanitizeSlug(ticket.slug) : sanitizeSlug(getBranchDraft())
       const task: DailyPlanTask = {
-        id: uid('task'),
+        id: ticket && ticketAttempt ? ticketAttempt.ref : uid('task'),
         title,
         description: full !== title ? full : undefined,
+        issueKey: ticket?.key,
         worktreeSlug: slug || undefined,
         date,
         status: 'todo',
@@ -604,12 +691,7 @@ class AgentComposerStore extends Store {
       dailyTaskRepo.upsert(task)
       // The PM instructions ride in the prompt only: they are never written into the
       // ticket above. A status id that is no longer configured is dropped here.
-      const promptPreamble = buildPmPreamble({
-        createTicket: this.isCreatePmTicket,
-        ticketKey: this.isPmTicketMode ? getPmTicketKeyDraft() : '',
-        projectName: project.name,
-        projectPath: project.path
-      })
+      const promptPreamble = buildPmPreamble({ createdKey: ticket?.key ?? null, existingKey })
       const statusId = this.selectedStatus?.id ?? null
       const tabId = await openTaskInTerminal(task, () => {}, this.mode === 'worktree', {
         base: this.baseBranch,
@@ -617,7 +699,8 @@ class AgentComposerStore extends Store {
         promptPreamble: promptPreamble || undefined,
         model: this.model,
         effort: this.effort,
-        isUltrathink: this.isUltrathink
+        isUltrathink: this.isUltrathink,
+        onPaneReady: ticket ? linkPaneTo(ticket) : undefined
       })
       if (tabId && statusId) setTabWorkStatus(tabId, statusId)
       // Clear the draft only after the terminal is up: the Cmd+Enter keyup still

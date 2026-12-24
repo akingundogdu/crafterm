@@ -40,6 +40,11 @@ export const claudeSessionMapDir = (): string => join(stateDir(), 'claude-sessio
 // can flash while nobody is looking at it.
 export const claudeWaitingDir = (): string => join(stateDir(), 'claude-waiting')
 
+// The PM ticket each pane works on: one JSON line in <stateDir>/pm-ticket/<CRAFTERM_PANE_ID>.
+// Written by main when the composer opens a ticket's terminal and by Claude's own ticket
+// commands; main watches the dir so the pane header can show the key.
+export const pmTicketDir = (): string => join(stateDir(), 'pm-ticket')
+
 // Latest Claude statusline JSON per pane. The statusline bridge (installed as the
 // statusLine command in ~/.claude/settings.json) writes <stateDir>/claude-ctx/
 // <CRAFTERM_PANE_ID>.json on every refresh; the sidebar reads it for context usage.

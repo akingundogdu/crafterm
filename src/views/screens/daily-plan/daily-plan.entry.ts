@@ -85,7 +85,8 @@ export function showTaskForm(
 // `promptPreamble` (optional) is put in front of the seeded prompt only; the task
 // itself never carries it. `model` / `effort` (optional, null or absent = Claude's
 // default) become the session's `--model` / `--effort` flags. `isUltrathink` (default
-// on) controls the "ultrathink " prefix. Resolves to the id of the tab that was opened,
+// on) controls the "ultrathink " prefix. `onPaneReady` gets the new pane's stable id as
+// soon as the pane exists, before Claude starts in it. Resolves to the id of the tab that was opened,
 // or null when nothing was opened.
 export async function openTaskInTerminal(
   task: DailyPlanTask,
@@ -98,6 +99,7 @@ export async function openTaskInTerminal(
     model?: ClaudeModel | null
     effort?: ClaudeEffort | null
     isUltrathink?: boolean
+    onPaneReady?: (paneStableId: string) => void
   } = {}
 ): Promise<string | null> {
   const project = task.projectId ? findProjectById(state.tree, task.projectId) : null
@@ -149,6 +151,7 @@ export async function openTaskInTerminal(
       model: opts.model,
       effort: opts.effort,
       dailyTaskId: task.id,
+      onPaneReady: opts.onPaneReady,
       // The session is live as soon as the terminal is up; don't make the ticket
       // wait out git + the setup scripts to move to In Progress.
       onTerminalOpened: () => startWork(task, onChange)
@@ -159,7 +162,8 @@ export async function openTaskInTerminal(
   startWork(task, onChange)
   return openClaudeWithPrompt(parentId, cwd, prompt, task.title, task.id, opts.isPlanMode, {
     model: opts.model,
-    effort: opts.effort
+    effort: opts.effort,
+    onPaneReady: opts.onPaneReady
   })
 }
 

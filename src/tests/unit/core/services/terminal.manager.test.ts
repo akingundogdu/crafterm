@@ -33,6 +33,7 @@ vi.mock('node-pty', () => ({
   })
 }))
 
+import * as pty from 'node-pty'
 import * as terminal from '@core/services/terminal.manager/terminal.manager.service'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -67,6 +68,13 @@ describe('terminal.manager bookkeeping', () => {
 
     terminal.sendToOwner(id, 'pty:data', { id, data: 'hi' })
     expect(sender.send).toHaveBeenCalledWith('pty:data', { id, data: 'hi' })
+  })
+
+  it('points every pane at the PM ticket link dir, beside the waiting dir', () => {
+    mk()
+    const env = vi.mocked(pty.spawn).mock.lastCall?.[2]?.env ?? {}
+    expect(env.CRAFTERM_PM_TICKET_DIR).toBe(`${process.env.CRAFTERM_STATE_DIR}/pm-ticket`)
+    expect(env.CRAFTERM_WAITING_DIR).toBe(`${process.env.CRAFTERM_STATE_DIR}/claude-waiting`)
   })
 
   it('write/resize delegate to the underlying pty', () => {

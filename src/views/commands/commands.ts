@@ -227,8 +227,9 @@ function shQuote(s: string): string {
 // The locked title means the Claude session's own /rename won't override it.
 // `isPlanMode` starts the session in Claude's plan mode (it plans before touching
 // anything) instead of building straight away. `launch` sets the session's model and
-// effort (`--model` / `--effort`); null or absent means Claude's default. Resolves to
-// the new tab's id.
+// effort (`--model` / `--effort`); null or absent means Claude's default. Its
+// `onPaneReady` fires with the new pane's stable id before Claude is launched in it.
+// Resolves to the new tab's id.
 export async function openClaudeWithPrompt(
   parentFolderId: string | null,
   cwd: string,
@@ -236,7 +237,11 @@ export async function openClaudeWithPrompt(
   lockedTitle: string,
   dailyTaskId?: string,
   isPlanMode = false,
-  launch: { model?: ClaudeModel | null; effort?: ClaudeEffort | null } = {}
+  launch: {
+    model?: ClaudeModel | null
+    effort?: ClaudeEffort | null
+    onPaneReady?: (paneStableId: string) => void
+  } = {}
 ): Promise<string> {
   const flags = claudeLaunchFlags({ isPlanMode, model: launch.model, effort: launch.effort })
   const { tab } = await createTab(parentFolderId, {
@@ -245,7 +250,8 @@ export async function openClaudeWithPrompt(
     command: `claude${flags} ${shQuote(prompt)}`,
     claude: true,
     cwd,
-    dailyTaskId
+    dailyTaskId,
+    onPaneReady: launch.onPaneReady
   })
   return tab.id
 }
@@ -256,6 +262,8 @@ interface GroupPaneOptions {
   claude?: boolean
   cwd?: string
   dailyTaskId?: string
+  // Fired with the pane's stable id as soon as the pane exists, before anything runs in it.
+  onPaneReady?: (paneStableId: string) => void
 }
 
 // Spawn the first terminal of a new tab or page in the given sidebar group: the
@@ -272,6 +280,8 @@ async function spawnGroupPane(parentFolderId: string | null | undefined, opts: G
     env,
     shell: folder?.shell?.trim() || undefined
   })
+  const created = panes.get(paneId)
+  if (created) opts.onPaneReady?.(created.stableId)
   // If the new tab is nested inside (or directly under) a ProjectNode, tag the
   // pane so the action menu can surface that project's run commands.
   const ownerProject = parentFolderId ? projectOf(state.tree, parentFolderId) : null
@@ -1914,6 +1924,8 @@ export interface CreateWorktreeOptions {
   // worktree itself is confirmed. Lets a caller mark work as started without
   // waiting out the git + setup time.
   onTerminalOpened?: () => void
+  // 'tab' placement: fired with the new pane's stable id before the chain is typed.
+  onPaneReady?: (paneStableId: string) => void
 }
 
 export interface CreateWorktreeOutcome {
@@ -2070,7 +2082,8 @@ export async function createWorktreeInTerminal(
       command: existingNode ? trailing : command,
       claude: opts.claude || !!opts.claudePrompt,
       cwd: existingNode ? targetPath : repoRoot,
-      dailyTaskId: opts.dailyTaskId
+      dailyTaskId: opts.dailyTaskId,
+      onPaneReady: opts.onPaneReady
     })
     paneId = created.paneId
     tabId = created.tab.id

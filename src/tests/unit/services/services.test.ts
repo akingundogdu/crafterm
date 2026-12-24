@@ -12,6 +12,7 @@ import {
   claudeService,
   notebookService,
   plansService,
+  pmTicketService,
   dbService,
   dbqService,
   dockerService,
@@ -137,6 +138,12 @@ const ENTRIES: Entry[] = [
   { ns: 'notebook', method: 'delete', kind: 'invoke', channel: 'notebook:delete', args: ['p'], payload: { path: 'p' } },
   { ns: 'notebook', method: 'reveal', kind: 'send', channel: 'notebook:reveal', args: ['p'], payload: { path: 'p' } },
 
+  // ── pmTicket ──
+  { ns: 'pmTicket', method: 'create', kind: 'invoke', channel: 'pmTicket:create', args: [{ ref: 'r' }], payload: { ref: 'r' } },
+  { ns: 'pmTicket', method: 'writeLink', kind: 'invoke', channel: 'pmTicket:writeLink', args: ['s', { key: 'ABC-1' }], payload: { paneStableId: 's', link: { key: 'ABC-1' } } },
+  { ns: 'pmTicket', method: 'readLinks', kind: 'invoke', channel: 'pmTicket:readLinks', args: [['s']], payload: { paneStableIds: ['s'] } },
+  { ns: 'pmTicket', method: 'onLinkChanged', kind: 'listen', channel: 'pmTicket:linkChanged', args: [cb] },
+
   // ── plans ──
   { ns: 'plans', method: 'list', kind: 'invoke', channel: 'plans:list', args: [], payload: undefined },
   { ns: 'plans', method: 'forBranch', kind: 'invoke', channel: 'plans:forBranch', args: ['cwd', 'b'], payload: { cwd: 'cwd', branch: 'b' } },
@@ -239,6 +246,7 @@ const SERVICES: Record<string, Record<string, (...a: unknown[]) => unknown>> = {
   claude: claudeService,
   notebook: notebookService,
   plans: plansService,
+  pmTicket: pmTicketService,
   db: dbService,
   dbq: dbqService,
   docker: dockerService,
