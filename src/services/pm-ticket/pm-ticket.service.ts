@@ -87,7 +87,9 @@ export class PmTicketService {
         resolve(result)
       }
       const finishRun = (): void => {
-        if (exitCode === 0) return finish(parseCreateOutput(Buffer.concat(chunks).toString('utf8'), req.projectKey))
+        const parsed = parseCreateOutput(Buffer.concat(chunks).toString('utf8'), req.projectKey)
+        // Claude exits non-zero when it reports an error; its own message says more.
+        if (exitCode === 0 || (!parsed.ok && parsed.reason === 'claude_error')) return finish(parsed)
         if (exitCode === 127) return finish(failure('exit_code', 'The claude command was not found.'))
         finish(failure('exit_code', exitCode === null ? 'It was stopped.' : `Exit code ${exitCode}.`))
       }

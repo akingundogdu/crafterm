@@ -202,6 +202,18 @@ describe('PmTicketService.create', () => {
     })
   })
 
+  it('prefers what Claude reported over its exit code, but never trusts a ticket from a failed run', async () => {
+    const error = JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in' })
+    serviceRunning(`printf '%s' '${error}'; exit 1`)
+    expect(await service.create(request())).toEqual({
+      ok: false,
+      reason: 'claude_error',
+      message: 'Claude reported an error. Not logged in'
+    })
+    serviceRunning(`printf '%s' '${OUTPUT}'; exit 1`)
+    expect(await service.create(request())).toMatchObject({ ok: false, reason: 'exit_code' })
+  })
+
   it('reports unreadable output as bad_output', async () => {
     serviceRunning('echo not json')
     expect(await service.create(request())).toMatchObject({ ok: false, reason: 'bad_output' })
