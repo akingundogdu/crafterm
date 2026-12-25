@@ -603,8 +603,9 @@ interface PinStamped<T> {
 }
 
 export interface StatusSplit {
-  // status id -> its tabs in section order: pinned ones by pin time (oldest first),
-  // then the unpinned ones in tree order
+  // status id -> its tabs in section order: loaded ones first, then the unloaded ones.
+  // Inside each of the two: pinned ones by pin time (oldest first), then the unpinned
+  // ones in tree order
   groups: Record<string, TabNode[]>
   // the tree with the grouped tabs removed; containers are copies (the live tree is untouched)
   rest: SidebarNode[]
@@ -651,7 +652,8 @@ export function splitTreeByStatus(tree: SidebarNode[], keep: (n: SidebarNode) =>
       .filter((e) => e.at !== undefined)
       .sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
     const unpinned = entries.filter((e) => e.at === undefined)
-    groups[id] = [...pinned, ...unpinned].map((e) => e.node)
+    const ordered = [...pinned, ...unpinned].map((e) => e.node)
+    groups[id] = [...ordered.filter((t) => !isTabUnloaded(t)), ...ordered.filter(isTabUnloaded)]
   }
   return { groups, rest }
 }

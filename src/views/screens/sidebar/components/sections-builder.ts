@@ -10,7 +10,8 @@ import { sectionLabel, groupHeader } from './section-label'
 // Build the section list: one section per work status (settings order), then Pinned,
 // then Free / group buckets (or recency buckets). A status section holds every tab with
 // that status, pinned or not, from anywhere in the sidebar. A collapsed one keeps its
-// header only (no rows). Tabs moved into a status section leave their old place.
+// header only (no rows). Its loaded tabs come first, the unloaded ones below them. Tabs
+// moved into a status section leave their old place.
 // `passesArchiveFilter` is injected by the shell (it owns the archived-view flag).
 export function buildSections(passesArchiveFilter: (n: SidebarNode) => boolean): TreeSection<SidebarNode>[] {
   const sections: TreeSection<SidebarNode>[] = []
