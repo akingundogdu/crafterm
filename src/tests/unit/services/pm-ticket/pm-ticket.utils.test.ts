@@ -37,8 +37,8 @@ const reasonOf = (stdout: string): string | null => {
 describe('buildCreateScript', () => {
   const script = buildCreateScript()
 
-  it('replaces the shell with a headless haiku run of /ticket-create', () => {
-    expect(script.startsWith("exec claude '-p' '/ticket-create --headless' '--model' 'haiku' '--effort' 'low'")).toBe(true)
+  it('replaces the shell with a headless haiku run of /crafterm-ticket-create', () => {
+    expect(script.startsWith("exec claude '-p' '/crafterm-ticket-create --headless' '--model' 'haiku' '--effort' 'low'")).toBe(true)
     expect(script).toContain("'--output-format' 'json'")
     expect(script).toContain("'--no-session-persistence' '--permission-mode' 'dontAsk'")
     expect(script).toContain("'--tools' 'Bash,Read' '--allowedTools'")

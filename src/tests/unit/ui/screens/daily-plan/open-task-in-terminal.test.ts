@@ -170,6 +170,7 @@ describe('openTaskInTerminal — prompt preamble', () => {
       issueKeyPrefix: 'CRF',
       children: []
     } as unknown as ProjectNode)
+    createWorktreeInTerminal.mockResolvedValue({ tabId: 'tab-w' })
   })
 
   it('leaves the seeded prompt unchanged when no preamble is given', async () => {
@@ -208,6 +209,24 @@ describe('openTaskInTerminal — prompt preamble', () => {
       `${PREAMBLE}\n\nultrathink CRF-1 add a settings screen`
     )
     expect(tabId).toBe('tab-4')
+  })
+
+  it.each([
+    [false, ''],
+    [true, 'ultrathink ']
+  ])('leaves the key out of the body when asked, command first (ultrathink %s)', async (isUltrathink, prefix) => {
+    const command = '/crafterm-ticket-create Create the ticket for this session.'
+    const opts = { promptPreamble: command, shouldOmitKey: true, isUltrathink }
+    const t = { ...task(), description: 'with a dark mode switch' }
+
+    await openTaskInTerminal(t, () => {}, false, opts)
+    await openTaskInTerminal(t, () => {}, true, opts)
+
+    const prompt = `${command}\n\n${prefix}add a settings screen\n\nwith a dark mode switch`
+    expect(openClaudeWithPrompt.mock.calls[0][2]).toBe(prompt)
+    expect(createWorktreeInTerminal.mock.calls[0][0].claudePrompt).toBe(prompt)
+    // Only the prompt changes: the worktree is still named after the key.
+    expect(createWorktreeInTerminal.mock.calls[0][0].branch).toBe('CRF-1')
   })
 
   it('returns null and opens nothing when the task has no project', async () => {

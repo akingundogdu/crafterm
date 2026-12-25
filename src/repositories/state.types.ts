@@ -370,6 +370,7 @@ export interface SavedState {
       projectId?: string
       issueKey?: string
       isBoardKey?: boolean
+      localKey?: string
       createdAt: number
       updatedAt: number
     }[]

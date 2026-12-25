@@ -138,7 +138,8 @@ export function tagById(id: string): DailyPlanTag | undefined {
 // Returns the key, or null when the task has no project / the project has no
 // prefix configured. Idempotent: an already-keyed task keeps its key. Counts on from the
 // highest locally issued key: PM board keys have their own, unrelated numbering, so they
-// only block the numbers they use.
+// only block the numbers they use. A local key that a board key replaced stays spent, because
+// the task's worktree folder still carries it.
 export function assignIssueKey(task: DailyPlanTask): string | null {
   if (task.issueKey) return task.issueKey
   const project = task.projectId ? findProjectById(state.tree, task.projectId) : null
@@ -147,12 +148,15 @@ export function assignIssueKey(task: DailyPlanTask): string | null {
   const re = new RegExp(`^${prefix}-(\\d+)$`)
   const used = new Set<number>()
   let next = 1
+  const numberOf = (key?: string): number | null => {
+    const m = key?.match(re)
+    return m ? parseInt(m[1], 10) : null
+  }
   for (const t of dailyTaskRepo.getAll()) {
-    const m = t.issueKey?.match(re)
-    if (!m) continue
-    const n = parseInt(m[1], 10)
-    used.add(n)
-    if (!t.isBoardKey) next = Math.max(next, n + 1)
+    const taken = numberOf(t.issueKey)
+    if (taken !== null) used.add(taken)
+    const local = t.isBoardKey ? numberOf(t.localKey) : taken
+    if (local !== null) next = Math.max(next, local + 1)
   }
   while (used.has(next)) next++
   task.issueKey = `${prefix}-${next}`

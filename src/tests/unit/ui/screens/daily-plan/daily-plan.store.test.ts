@@ -98,6 +98,11 @@ describe('assignIssueKey', () => {
     expect(nextKey(keyed('ALP-3'), keyed('ALP-412', true))).toBe('ALP-4')
   })
 
+  it('does not give out a local key again after a board key replaced it', () => {
+    const adopted = { ...keyed('ALP-412', true), localKey: 'ALP-4' }
+    expect(nextKey(keyed('ALP-3'), adopted)).toBe('ALP-5')
+  })
+
   it('skips every number that is taken, by a board key too', () => {
     expect(nextKey(keyed('ALP-3'), keyed('ALP-4', true), keyed('ALP-5', true), keyed('ALP-7', true))).toBe('ALP-6')
   })

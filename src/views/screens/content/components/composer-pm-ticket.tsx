@@ -3,7 +3,7 @@ import './composer-pm-ticket.css'
 import store, { PM_KEY_PLACEHOLDER } from './composer-pm-ticket.store'
 
 // The PianoPal PM controls under the title and branch inputs: the "Create ticket" toggle
-// (also "/ticket-create" and "/create-pm-ticket") and the "PM ticket key" input (shown by
+// (also "/crafterm-ticket-create" and "/create-pm-ticket") and the "PM ticket key" input (shown by
 // "/pm-ticket"). A key wins over the toggle, which then reads as ignored. The input is
 // uncontrolled; its text goes to the composer store's draft on every keystroke.
 export default class ComposerPmTicket extends Component {
