@@ -620,13 +620,16 @@ class AgentComposerStore extends Store {
         create: isCreating ? { projectKey, base: this.baseBranch, isWorktree } : null
       })
       const statusId = this.selectedStatus?.id ?? null
-      const launch = {
+      // The local key stays out of every composer prompt: it reads like a board key and
+      // names another ticket there. The task, its branch and its tab still carry it.
+      const launch: TaskLaunch = {
         base: this.baseBranch,
         isPlanMode: this.isPlanMode,
         promptPreamble: promptPreamble || undefined,
         model: this.model,
         effort: this.effort,
-        isUltrathink: this.isUltrathink
+        isUltrathink: this.isUltrathink,
+        shouldOmitKey: true
       }
       const tabId = isCreating
         ? await this.openCreatingTicket(task, isWorktree, launch)
@@ -649,8 +652,7 @@ class AgentComposerStore extends Store {
 
   // Open the terminal of a task whose ticket Claude creates. The pane's id is chosen here
   // and registered before the terminal opens, so the ticket Claude links to it later gives
-  // the task its key. The local key stays out of the prompt: it reads like a board key and
-  // names another ticket there.
+  // the task its key.
   private async openCreatingTicket(
     task: DailyPlanTask,
     isWorktree: boolean,
@@ -662,7 +664,6 @@ class AgentComposerStore extends Store {
     try {
       return await openTaskInTerminal(task, () => {}, isWorktree, {
         ...launch,
-        shouldOmitKey: true,
         paneStableId,
         onOpened: () => {
           isOpened = true
