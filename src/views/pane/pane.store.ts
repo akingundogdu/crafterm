@@ -7,6 +7,7 @@ import { findProjectById, findApp, flattenProjects } from '@views/catalog/catalo
 import { terminalService, fsService, notebookService, appService, shellService } from '@services'
 import { sshConnectionRepo } from '@repositories'
 import { PANE_BG_PALETTE, setPaneBackground } from '../terminal/terminal'
+import { slackMenuItem } from '../terminal/slack-link'
 import { openNotePanel } from './components/note-panel.store'
 
 // ---- Drag-to-rearrange geometry --------------------------------------------
@@ -97,6 +98,8 @@ export function buildPaneMenu(
   if (panes.get(paneId)?.planMode && panes.get(paneId)?.claude) {
     item('Clarify plan', () => paneActions.clarify(paneId))
   }
+  const slack = slackMenuItem(panes.get(paneId))
+  if (slack) item(slack.label, slack.run)
   // Daily task: when assigned, surface a dedicated section (view detail, mark
   // done, change); otherwise a single assign entry.
   {

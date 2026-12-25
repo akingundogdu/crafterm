@@ -11,7 +11,8 @@ export const Settings = {
     reminders: 'Reminders',
     actionMenu: 'Action menu',
     shortcuts: 'Shortcuts',
-    systemUpdate: 'System update'
+    systemUpdate: 'System update',
+    slack: 'Slack'
   },
   save: {
     saving: 'Saving…',

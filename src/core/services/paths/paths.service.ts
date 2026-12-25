@@ -45,6 +45,9 @@ export const claudeWaitingDir = (): string => join(stateDir(), 'claude-waiting')
 // commands; main watches the dir so the pane header can show the key.
 export const pmTicketDir = (): string => join(stateDir(), 'pm-ticket')
 
+// Slack settings (without the token) and the connected sessions; owned by main.
+export const slackStatePath = (): string => join(stateDir(), 'slack-sessions.json')
+
 // Latest Claude statusline JSON per pane. The statusline bridge (installed as the
 // statusLine command in ~/.claude/settings.json) writes <stateDir>/claude-ctx/
 // <CRAFTERM_PANE_ID>.json on every refresh; the sidebar reads it for context usage.

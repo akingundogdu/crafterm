@@ -1,0 +1,95 @@
+import { Store } from '@geajs/core'
+import { UITexts } from '@texts'
+import { slackService } from '@services'
+import { promptConfirm } from '@views/components/dialog/confirm'
+import type { SlackConfig } from '@services/slack/slack.types'
+
+// State of the Slack settings tab. The bot token is not in it: the tab sends a new one to
+// main and only ever learns whether one is stored.
+class SlackSettingsStore extends Store {
+  hasToken = false
+  busy = false
+  message = ''
+  isError = false
+}
+
+const store = new SlackSettingsStore()
+export default store
+
+const copy = UITexts.Slack.settings
+
+function show(message: string, isError: boolean): void {
+  store.message = message
+  store.isError = isError
+}
+
+// Reads the saved settings; the caller fills its inputs with the returned IDs.
+export async function loadSlackSettings(): Promise<SlackConfig> {
+  show('', false)
+  try {
+    const { hasToken, channelId, ownerId } = await slackService.status()
+    store.hasToken = hasToken
+    return { channelId, ownerId }
+  } catch {
+    show(copy.failed, true)
+    return { channelId: '', ownerId: '' }
+  }
+}
+
+async function storeSettings(config: SlackConfig, token: string): Promise<boolean> {
+  const saved = await slackService.configure(config)
+  const result = saved.ok && token ? await slackService.setToken(token) : saved
+  if (!result.ok) {
+    show(copy.errors[result.error], true)
+    return false
+  }
+  if (token) store.hasToken = true
+  show(copy.saved, false)
+  return true
+}
+
+// Saves the IDs, and the token when one was entered. Returns whether everything was stored.
+export async function saveSlackSettings(config: SlackConfig, token: string): Promise<boolean> {
+  if (store.busy) return false
+  store.busy = true
+  try {
+    return await storeSettings(config, token)
+  } catch {
+    show(copy.failed, true)
+    return false
+  } finally {
+    store.busy = false
+  }
+}
+
+// Removes the stored token after a confirmation. Every session is disconnected with it.
+export async function removeSlackToken(): Promise<void> {
+  if (store.busy) return
+  store.busy = true
+  try {
+    const { removeTitle: title, removeMessage: message, remove: confirmText } = copy
+    if (!(await promptConfirm({ title, message, confirmText }))) return
+    const result = await slackService.removeToken()
+    if (result.ok) store.hasToken = false
+    show(result.ok ? copy.removed : copy.errors[result.error], !result.ok)
+  } catch {
+    show(copy.failed, true)
+  } finally {
+    store.busy = false
+  }
+}
+
+// Asks Slack whether the saved token and channel work.
+export async function testSlackSettings(): Promise<void> {
+  if (store.busy) return
+  store.busy = true
+  show(copy.testing, false)
+  try {
+    const result = await slackService.test()
+    show(result.ok ? copy.testOk : UITexts.Slack.failures[result.reason], !result.ok)
+  } catch {
+    show(copy.failed, true)
+  } finally {
+    store.busy = false
+  }
+}

@@ -45,6 +45,7 @@ import { SystemController } from '@services/system/system.main'
 import { ProfilerController } from '@services/profiler/profiler.main'
 import { StatuslineController } from '@services/statusline/statusline.main'
 import { PmTicketController } from '@services/pm-ticket/pm-ticket.main'
+import { SlackController } from '@services/slack/slack.main'
 import { emit, Channel } from '@services/channels.main'
 import {
   createMainWindow,
@@ -94,7 +95,8 @@ const services: BaseService[] = [
   new SystemController(), // system:* — machine CPU/memory + top processes
   new ProfilerController(), // profiler:* — performance log for a long session
   new StatuslineController(), // statusline:* — Claude statusline bridge (context usage per pane)
-  new PmTicketController() // pmTicket:* — headless ticket creation + pane → ticket links
+  new PmTicketController(), // pmTicket:* — headless ticket creation + pane → ticket links
+  new SlackController() // slack:* — Claude sessions connected to a Slack thread
 ]
 for (const service of services) {
   service.setup?.()

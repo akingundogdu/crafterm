@@ -16,7 +16,7 @@ export interface PaneHeader {
 }
 
 // The terminal pane's header: title + PM ticket chip (hidden until linked, see
-// pm-ticket-link.ts) + daily-task chip (hidden until assigned) +
+// pm-ticket-link.ts) + Slack chip (hidden until connected, see slack-link.ts) + daily-task chip (hidden until assigned) +
 // options menu + close. Mounted imperatively, so props arrive via the constructor.
 class PaneHeaderView extends Component {
   private readonly headerProps: PaneHeaderProps
@@ -38,6 +38,7 @@ class PaneHeaderView extends Component {
       <div class="pane-header">
         <span class="pane-title">zsh</span>
         <span class="pane-header-ticket" style={{ display: 'none' }} />
+        <span class="pane-header-slack" style={{ display: 'none' }} />
         <button
           class="pane-daily-chip"
           style={{ display: 'none' }}

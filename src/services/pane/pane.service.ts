@@ -46,7 +46,7 @@ export class PaneService {
   // (<stateDir>/claude-session/<CRAFTERM_PANE_ID>). This is the authoritative id:
   // it is rewritten on every session start, so it follows a /clear or compact roll
   // that the launch-time --session-id cannot. Null when nothing was recorded.
-  private readClaudeSessionId(stableId: string): string | null {
+  readClaudeSessionId(stableId: string): string | null {
     try {
       const f = join(claudeSessionMapDir(), stableId)
       if (!existsSync(f)) return null

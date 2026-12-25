@@ -14,6 +14,7 @@ export const SETTINGS_CATEGORIES = [
   UITexts.Settings.tabs.reminders,
   UITexts.Settings.tabs.actionMenu,
   UITexts.Settings.tabs.shortcuts,
+  UITexts.Settings.tabs.slack,
   UITexts.Settings.tabs.systemUpdate
 ] as const
 

@@ -43,6 +43,12 @@ export function getSecret(baseDir: string, entryId: string, key: string): string
   }
 }
 
+// Whether a secret is stored. Unlike getSecret it never asks the Keychain.
+export function hasSecret(baseDir: string, entryId: string, key: string): boolean {
+  const p = secretFilePath(baseDir, entryId, key)
+  return p !== null && existsSync(p)
+}
+
 export function deleteSecret(baseDir: string, entryId: string, key?: string): SecretResult {
   try {
     const dir = join(baseDir, safeName(entryId))

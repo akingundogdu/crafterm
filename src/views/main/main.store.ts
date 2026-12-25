@@ -64,6 +64,7 @@ import { applyTheme } from '../editor/monaco/monaco-setup'
 import { renderContent, updatePaneHighlight } from '../screens/content/content'
 import { onClaudeWaitingChanged, acknowledgeActivePane } from '@views/terminal/waiting-flash'
 import { onPmTicketLinkChanged } from '@views/terminal/pm-ticket-link'
+import { loadSlackStatus, onSlackFailed, onSlackStatusChanged } from '@views/terminal/slack-link'
 import { adoptBoardKey } from '../screens/daily-plan/board-key-adoption'
 import { mirrorPopoutSize } from '@views/terminal/popout-geometry'
 import { initNotifications, renderNotifications, toggleNotifPanel } from '../screens/notifications/notifications.shell'
@@ -129,7 +130,7 @@ import { showImproveModal } from '../screens/improve-crafterm/improve-crafterm.s
 import { databaseNewProject } from '../screens/database/database'
 import { renderDocker } from '../screens/docker/docker'
 import { KEYBINDINGS, effectiveCombo, comboFromEvent, isRecording } from '@views/keybindings/keybindings'
-import { terminalService, claudeService, plansService, appService, storeService, deployService, paneService, pmTicketService } from '@services'
+import { terminalService, claudeService, plansService, appService, storeService, deployService, paneService, pmTicketService, slackService } from '@services'
 import {
   newTab,
   newClaudeTab,
@@ -572,6 +573,10 @@ export function wireServiceWatchers(): void {
     onPmTicketLinkChanged(paneStableId, link)
     adoptBoardKey(paneStableId, link)
   })
+  // A Claude session was connected to a Slack thread or disconnected, or its thread fails.
+  slackService.onChanged(onSlackStatusChanged)
+  slackService.onFailed(onSlackFailed)
+  void loadSlackStatus()
   window.addEventListener('focus', acknowledgeActivePane)
 }
 
