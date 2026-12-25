@@ -34,6 +34,7 @@ const sidebarEl = document.getElementById('sidebar')!
 const tabListEl = document.getElementById('tab-list')!
 const stickyPathEl = document.getElementById('sidebar-sticky-path')!
 const searchInputEl = document.getElementById('search-input') as HTMLInputElement
+const searchClearEl = document.getElementById('search-clear') as HTMLButtonElement
 
 const tabTerminalEl = document.getElementById('tab-terminal')!
 const tabNotebookEl = document.getElementById('tab-notebook')!
@@ -139,6 +140,7 @@ tabListEl.addEventListener('drop', (e) => {
 
 wireSearchInput({
   searchInputEl,
+  searchClearEl,
   tree,
   getMode: () => sidebarMode,
   setSearchQuery: (q) => {

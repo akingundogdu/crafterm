@@ -9,16 +9,18 @@ import TreeRows from './components/tree-rows'
 // into a plain field — a manual `new X()` does not populate `this.props`.
 export default class TreePanelView extends Component {
   private readonly treeId: string
+  private readonly viewId: number
 
-  constructor(treeId: string) {
+  constructor(treeId: string, viewId: number) {
     super()
     this.treeId = treeId
+    this.viewId = viewId
   }
 
   template() {
     return (
       <div class="crtree-root" style={{ display: 'contents' }}>
-        <TreeRows treeId={this.treeId} />
+        <TreeRows treeId={this.treeId} viewId={this.viewId} />
       </div>
     )
   }

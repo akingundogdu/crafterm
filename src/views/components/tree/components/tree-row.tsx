@@ -16,7 +16,7 @@ import { CHEVRON_SVG, iconSvg } from './tree-glyph.store'
 // stable <TreeGlyph> child. Handlers resolve the row fresh at event time (ids are
 // stable), so a reused instance never acts on stale data.
 export default class TreeRow extends Component {
-  declare props: { treeId: string; id: string; depth: number; guides: boolean[]; num: number }
+  declare props: { treeId: string; viewId: number; id: string; depth: number; guides: boolean[]; num: number }
 
   private openMenu(e: MouseEvent): void {
     const { callbacks, rowById } = getTreeRuntime(this.props.treeId)
@@ -96,11 +96,18 @@ export default class TreeRow extends Component {
     }
   }
 
-  template({ treeId, id, depth, guides, num }: this['props']) {
+  template({ treeId, viewId, id, depth, guides, num }: this['props']) {
     const rt = getTreeRuntime(treeId)
     const { store, callbacks } = rt
     const row = rt.rowById.get(id)
     if (!row) return <div class="crtree-card" data-tree-id={id} />
+
+    // The keyed lists inside the row turn empty with a replaced view, like the row list
+    // itself (see tree-rows.tsx).
+    const isCurrent = store.viewId === viewId
+    const badges = isCurrent ? row.badges ?? [] : []
+    const actions = isCurrent ? row.actions ?? [] : []
+    const detail = isCurrent ? row.detail ?? [] : []
 
     const filtering = rt.getFilter().length > 0
     const hasChevron = row.isContainer || row.expandable === true
@@ -222,7 +229,7 @@ export default class TreeRow extends Component {
 
           {row.badges && row.badges.length ? (
             <span class="crtree-badges">
-              {row.badges.map((b, bi) => (
+              {badges.map((b, bi) => (
                 <span key={b.kind + bi} class={badgeClass(b)} title={b.title}>
                   {b.text || ''}
                 </span>
@@ -236,7 +243,7 @@ export default class TreeRow extends Component {
 
           {row.actions && row.actions.length ? (
             <span class="crtree-actions">
-              {row.actions.map((act, ai) => (
+              {actions.map((act, ai) => (
                 <button
                   key={act.title + ai}
                   class="crtree-act"
@@ -255,7 +262,7 @@ export default class TreeRow extends Component {
 
         {row.detail && row.detail.length ? (
           <div class="crtree-detail">
-            {row.detail.map((sub) => (
+            {detail.map((sub) => (
               <div
                 key={sub.id}
                 class={

@@ -9,46 +9,47 @@ import { nbApplyQuery, notebookSelectFirst } from '@views/notebook/notebook'
 // Collaborators the search box needs from the shell.
 export interface SearchInputContext {
   searchInputEl: HTMLInputElement
+  searchClearEl: HTMLButtonElement
   tree: TreeView<SidebarNode>
   getMode: () => SidebarMode
   setSearchQuery: (q: string) => void
   focusList: () => void
 }
 
-// Wire the shared search box: dispatch the query to the active view, and handle
-// ESC (clear/blur) + ArrowDown (step into the result list).
+// Wire the shared search box: dispatch the query to the active view, and handle the
+// clear button, ESC (clear/blur) + ArrowDown (step into the result list).
 export function wireSearchInput(ctx: SearchInputContext): void {
-  const { searchInputEl, tree, getMode, setSearchQuery, focusList } = ctx
-  searchInputEl.addEventListener('input', () => {
+  const { searchInputEl, searchClearEl, tree, getMode, setSearchQuery, focusList } = ctx
+  const applyQuery = (query: string): void => {
     const sidebarMode = getMode()
-    if (sidebarMode === 'notebook') nbApplyQuery(searchInputEl.value)
-    else if (sidebarMode === 'database') dbApplyQuery(searchInputEl.value)
-    else if (sidebarMode === 'docker') dockerApplyQuery(searchInputEl.value)
-    else if (sidebarMode === 'accounts') accountsApplyQuery(searchInputEl.value)
+    if (sidebarMode === 'notebook') nbApplyQuery(query)
+    else if (sidebarMode === 'database') dbApplyQuery(query)
+    else if (sidebarMode === 'docker') dockerApplyQuery(query)
+    else if (sidebarMode === 'accounts') accountsApplyQuery(query)
     else {
-      setSearchQuery(searchInputEl.value)
-      tree.setFilter(searchInputEl.value)
+      setSearchQuery(query)
+      tree.setFilter(query)
     }
+  }
+  const clear = (): void => {
+    searchInputEl.value = ''
+    applyQuery('')
+  }
+  searchInputEl.addEventListener('input', () => applyQuery(searchInputEl.value))
+  searchClearEl.addEventListener('click', () => {
+    clear()
+    searchInputEl.focus()
   })
   searchInputEl.addEventListener('keydown', (e) => {
     e.stopPropagation()
-    const sidebarMode = getMode()
     if (e.key === 'Escape') {
-      searchInputEl.value = ''
-      if (sidebarMode === 'notebook') nbApplyQuery('')
-      else if (sidebarMode === 'database') dbApplyQuery('')
-      else if (sidebarMode === 'docker') dockerApplyQuery('')
-      else if (sidebarMode === 'accounts') accountsApplyQuery('')
-      else {
-        setSearchQuery('')
-        tree.setFilter('')
-      }
+      clear()
       searchInputEl.blur()
     } else if (e.key === 'ArrowDown') {
       // step from the search box into the result list
       e.preventDefault()
       focusList()
-      if (sidebarMode === 'notebook') notebookSelectFirst()
+      if (getMode() === 'notebook') notebookSelectFirst()
       else tree.selectFirst()
     }
   })
