@@ -62,7 +62,15 @@ const STATUSES: WorkStatus[] = [
   { id: 'test', title: 'Testing', color: '#22c55e' }
 ]
 
-const tab = (id: string, opts: { pinned?: boolean; pinnedAt?: number; marked?: string; archived?: boolean } = {}): TabNode => ({
+interface TabOptions {
+  pinned?: boolean
+  pinnedAt?: number
+  marked?: string
+  archived?: boolean
+  unloaded?: boolean
+}
+
+const tab = (id: string, opts: TabOptions = {}): TabNode => ({
   kind: 'tab',
   id,
   title: id,
@@ -70,7 +78,14 @@ const tab = (id: string, opts: { pinned?: boolean; pinnedAt?: number; marked?: s
   color: null,
   pinned: !!opts.pinned,
   ...(opts.pinnedAt !== undefined ? { pinnedAt: opts.pinnedAt } : {}),
-  pages: [{ id: id + '-pg', title: 'Page 1', root: { type: 'leaf', paneId: 'p-' + id } }],
+  pages: [
+    {
+      id: id + '-pg',
+      title: 'Page 1',
+      root: { type: 'leaf', paneId: 'p-' + id },
+      ...(opts.unloaded ? { unloaded: true } : {})
+    }
+  ],
   activePageId: id + '-pg',
   ...(opts.marked !== undefined ? { markedStatus: opts.marked } : {}),
   ...(opts.archived ? { status: 'archived' as const } : {})
@@ -134,6 +149,36 @@ describe('status sections', () => {
       tab('u2', { marked: 'now' })
     ]
     expect(statusIds(buildSections(keepAll), 'now')).toEqual(['p1', 'p2', 'u1', 'u2'])
+  })
+
+  it('lists loaded tabs before unloaded ones in every status section', () => {
+    spine.state.tree = [
+      tab('n1', { marked: 'now', unloaded: true }),
+      tab('r1', { marked: 'review', unloaded: true }),
+      folder('f', [tab('n2', { marked: 'now' }), tab('r2', { marked: 'review' })]),
+      tab('n3', { marked: 'now', unloaded: true }),
+      tab('n4', { marked: 'now' })
+    ]
+    const sections = buildSections(keepAll)
+    expect(statusIds(sections, 'now')).toEqual(['n2', 'n4', 'n1', 'n3'])
+    expect(statusIds(sections, 'review')).toEqual(['r2', 'r1'])
+  })
+
+  it('keeps pinned tabs first inside the loaded and the unloaded part', () => {
+    spine.state.tree = [
+      tab('off', { marked: 'now', unloaded: true }),
+      tab('on', { marked: 'now' }),
+      tab('pinned-off', { marked: 'now', pinned: true, pinnedAt: 1, unloaded: true }),
+      tab('pinned-on', { marked: 'now', pinned: true, pinnedAt: 2 })
+    ]
+    expect(statusIds(buildSections(keepAll), 'now')).toEqual(['pinned-on', 'on', 'pinned-off', 'off'])
+  })
+
+  it('counts a tab with one running page as loaded', () => {
+    const partly = tab('partly', { marked: 'now', unloaded: true })
+    partly.pages.push({ id: 'partly-2', title: 'Page 2', root: { type: 'leaf', paneId: 'p-2' } })
+    spine.state.tree = [tab('off', { marked: 'now', unloaded: true }), partly]
+    expect(statusIds(buildSections(keepAll), 'now')).toEqual(['partly', 'off'])
   })
 
   it('gives a tab inside a pinned container the container pin time', () => {

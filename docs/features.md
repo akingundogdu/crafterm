@@ -214,6 +214,7 @@ Three process-level layers:
 - **Pinned section + breadcrumbs** — **Verify:** pin → moves to Pinned w/ crumb.
 - **Group headers / ungrouped / set-group / drag-to-group** — **Verify:** set group → bucketed under header.
 - **Group by recency (Today/Yesterday/Earlier)** — **Verify:** enable → buckets by activity.
+- **Loaded first in status sections** — in every work-status section (In progress, Review, ...) the terminals that are running come first and the unloaded ones below them; inside each part pinned ones stay first. **Verify:** unload a terminal → its row drops below the running ones; open it → it moves back up.
 
 ### Keyboard, rename, DnD, context menu
 - **Arrow nav + Enter + Cmd+1..9** — **Verify:** arrows move; Enter activates/toggles; Cmd+N jumps.
