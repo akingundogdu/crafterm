@@ -5,8 +5,8 @@ import { pmTicketService } from '@services'
 import { UITexts } from '@texts'
 
 // The PM ticket chip in a terminal's header. A pane is linked to its ticket by a file in
-// main (written when the composer opens the ticket's terminal, or by Claude's own ticket
-// commands); this module keeps the renderer's copy of those links and syncs the chip.
+// main, written by Claude's own ticket commands; this module keeps the renderer's copy of
+// those links and syncs the chip.
 const links = new Map<string, PmTicketLink>()
 
 function setLink(paneStableId: string, link: PmTicketLink | null): void {

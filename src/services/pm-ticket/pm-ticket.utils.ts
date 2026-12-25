@@ -57,7 +57,7 @@ const ALLOWED_TOOLS = [
 export function buildCreateScript(): string {
   const args = [
     '-p',
-    '/ticket-create --headless',
+    '/crafterm-ticket-create --headless',
     '--model',
     'haiku',
     '--effort',

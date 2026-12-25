@@ -15,7 +15,6 @@ import store, {
   TITLE_PLACEHOLDER,
   BRANCH_PLACEHOLDER,
   PICK_HINT,
-  TICKET_PROGRESS,
   PLAN_LABEL,
   BUILD_LABEL,
   LAPTOP_SVG,
@@ -157,9 +156,7 @@ class AgentComposer extends Component {
       // that stale value back into the draft — resurrecting the prompt on the next
       // show. A refused submit (isFiled false) keeps the text for another try.
       const input = this.inputEl
-      if (!input) return
-      // The box was disabled while the ticket was being created, which drops its focus.
-      if (!isFiled) return input.focus()
+      if (!isFiled || !input) return
       seedDraftInto(input)
       this.seedMeta()
       this.autoGrow(input)
@@ -170,12 +167,9 @@ class AgentComposer extends Component {
     const branches = store.branches
     const mode = store.mode
     const isPlanMode = store.isPlanMode
-    const isCreating = store.isCreatingTicket
-    // gea writes `inert={false}` out as inert="false", which still blocks the subtree.
-    const inert = isCreating ? '' : null
     return (
-      <div class={'agent-composer' + (isCreating ? ' is-creating' : '')} data-rev={String(store.rev)}>
-        <div class="agent-composer-context" inert={inert}>
+      <div class="agent-composer" data-rev={String(store.rev)}>
+        <div class="agent-composer-context">
           <ProjectSelect
             value={store.projectId ?? ''}
             selectClass="agent-composer-select"
@@ -210,7 +204,7 @@ class AgentComposer extends Component {
           <ComposerStatus />
         </div>
 
-        <div class="agent-composer-box" inert={inert}>
+        <div class="agent-composer-box">
           {store.isSlashOpen ? (
             <div class="agent-composer-slash">
               {store.slashItems.map((item, i) => (
@@ -233,7 +227,6 @@ class AgentComposer extends Component {
             class="agent-composer-input"
             rows={2}
             placeholder={COMPOSER_PLACEHOLDER}
-            disabled={isCreating}
             ref={this.inputEl}
             onInput={this.onInput}
             onKeyDown={this.onKeyDown}
@@ -280,10 +273,6 @@ class AgentComposer extends Component {
             <ComposerModel />
             <span class="agent-composer-hint">{COMPOSER_HINT}</span>
           </div>
-        </div>
-
-        <div class="agent-composer-progress" role="status">
-          {isCreating ? TICKET_PROGRESS : ''}
         </div>
 
         <div class="agent-composer-actions">

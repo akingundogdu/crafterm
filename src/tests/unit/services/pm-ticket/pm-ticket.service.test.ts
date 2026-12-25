@@ -130,7 +130,7 @@ describe('PmTicketService.create', () => {
     expect(args).toHaveLength(19)
     expect(args.slice(0, 12)).toEqual([
       '-p',
-      '/ticket-create --headless',
+      '/crafterm-ticket-create --headless',
       '--model',
       'haiku',
       '--effort',

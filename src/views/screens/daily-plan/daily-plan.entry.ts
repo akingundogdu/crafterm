@@ -81,26 +81,31 @@ export function showTaskForm(
   })
 }
 
+// How a task's Claude session is launched. See openTaskInTerminal.
+export interface TaskLaunch extends TabLaunch {
+  base?: string
+  isPlanMode?: boolean
+  promptPreamble?: string
+  model?: ClaudeModel | null
+  effort?: ClaudeEffort | null
+  isUltrathink?: boolean
+  shouldOmitKey?: boolean
+}
+
 // Open a Claude terminal in the task's project, seeded with title + description and
 // titled by the issue key. Warns (and aborts) when no project / prefix is set.
 // `promptPreamble` (optional) is put in front of the seeded prompt only; the task
 // itself never carries it. `model` / `effort` (optional, null or absent = Claude's
 // default) become the session's `--model` / `--effort` flags. `isUltrathink` (default
-// on) controls the "ultrathink " prefix. The TabLaunch options reach the new
+// on) controls the "ultrathink " prefix. `shouldOmitKey` (default off) seeds the title
+// without the issue key in front of it. The TabLaunch options reach the new
 // tab unchanged. Resolves to the id of the tab that was opened, or null when nothing was
 // opened.
 export async function openTaskInTerminal(
   task: DailyPlanTask,
   onChange: () => void,
   useWorktree = false,
-  opts: TabLaunch & {
-    base?: string
-    isPlanMode?: boolean
-    promptPreamble?: string
-    model?: ClaudeModel | null
-    effort?: ClaudeEffort | null
-    isUltrathink?: boolean
-  } = {}
+  opts: TaskLaunch = {}
 ): Promise<string | null> {
   const project = task.projectId ? findProjectById(state.tree, task.projectId) : null
   if (!project) {
@@ -124,7 +129,8 @@ export async function openTaskInTerminal(
   // "ultrathink " prefix so the Claude session reasons deeply (todo12). On by default;
   // the composer turns it off unless the user asks for it.
   const isUltrathink = opts.isUltrathink ?? true
-  const body = `${isUltrathink ? 'ultrathink ' : ''}${key} ${task.title}${desc ? `\n\n${desc}` : ''}`
+  const heading = opts.shouldOmitKey ? task.title : `${key} ${task.title}`
+  const body = `${isUltrathink ? 'ultrathink ' : ''}${heading}${desc ? `\n\n${desc}` : ''}`
   const prompt = opts.promptPreamble ? `${opts.promptPreamble}\n\n${body}` : body
   const { paneStableId, isBackground, onOpened } = opts
   let parentId: string | null = project.id

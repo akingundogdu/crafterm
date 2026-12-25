@@ -10,16 +10,16 @@ vi.mock('@views/screens/daily-plan/daily-plan.store', () => ({
   sanitizeSlug: (raw: string) => raw
 }))
 vi.mock('@views/screens/daily-plan/daily-plan.entry', () => ({ openTaskInTerminal: vi.fn() }))
+vi.mock('@views/screens/daily-plan/board-key-adoption', () => ({
+  awaitBoardKey: vi.fn(),
+  stopAwaitingBoardKey: vi.fn()
+}))
 vi.mock('@views/components/dialog/confirm', () => ({ promptConfirm: vi.fn() }))
 vi.mock('@views/components/project-select/project-select', async () => {
   const { Component } = await import('@geajs/core')
   return { default: class extends Component {} }
 })
-vi.mock('@services', () => ({
-  gitService: { branchesAt: async () => [] },
-  fsService: {},
-  pmTicketService: {}
-}))
+vi.mock('@services', () => ({ gitService: { branchesAt: async () => [] }, fsService: {} }))
 vi.mock('@views/commands/commands', () => ({ newTab: vi.fn(), setTabWorkStatus: vi.fn() }))
 vi.mock('@views/screens/spotlight/spotlight', () => ({ showSpotlight: vi.fn() }))
 
@@ -37,7 +37,6 @@ describe('the agent composer view', () => {
     store.isCreatePmTicket = false
     store.isPmTicketMode = false
     store.setPmTicketKey('')
-    store.isCreatingTicket = false
     host = buildAgentComposer()
     document.body.appendChild(host)
     await settle()
@@ -64,24 +63,19 @@ describe('the agent composer view', () => {
     expect(find('.composer-pm-ticket-toggle').textContent).toContain('ignored')
   })
 
-  it('takes no input and shows progress while the ticket is being created, then recovers', async () => {
-    const input = find<HTMLTextAreaElement>('.agent-composer-input')
-    input.value = 'my text'
-    expect(find('.agent-composer-box').hasAttribute('inert')).toBe(false)
+  it('says that Claude creates the ticket when the session starts', () => {
+    expect(find('.composer-pm-ticket-toggle').title).toBe(
+      'Claude creates a PianoPal PM ticket when the session starts; its key then names the task'
+    )
+  })
 
-    store.isCreatingTicket = true
+  it('stays usable while a submit with the toggle on is opening its terminal', async () => {
+    store.isCreatePmTicket = true
+    store.isBusy = true
     await settle()
-    expect(find('.agent-composer-progress').textContent?.trim()).toBe('Creating the ticket…')
-    expect(find('.agent-composer-box').hasAttribute('inert')).toBe(true)
-    expect(find('.agent-composer-context').hasAttribute('inert')).toBe(true)
-    expect(find<HTMLTextAreaElement>('.agent-composer-input').disabled).toBe(true)
-
-    store.isCreatingTicket = false
-    await settle()
-    expect(find('.agent-composer-progress').textContent?.trim()).toBe('')
-    expect(find('.agent-composer-box').hasAttribute('inert')).toBe(false)
-    expect(find('.agent-composer-input')).toBe(input)
-    expect(input.disabled).toBe(false)
-    expect(input.value).toBe('my text')
+    expect(find<HTMLTextAreaElement>('.agent-composer-input').disabled).toBe(false)
+    expect(host.querySelector('[inert]')).toBeNull()
+    expect(host.textContent).not.toContain('Creating the ticket')
+    store.isBusy = false
   })
 })

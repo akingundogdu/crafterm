@@ -48,6 +48,13 @@ describe('loadSettings validation boundary (Phase 2 / F)', () => {
     expect(dailyPlan.tasks.map((t) => t.id)).toEqual(['t1', 't2', 't3'])
   })
 
+  it('restores the local key a board key replaced', () => {
+    const row = { id: 't1', title: 'x', date: '2026-01-02', status: 'todo', priority: 'low', tagIds: [], order: 0, createdAt: 1, updatedAt: 1 }
+    const tasks = [{ ...row, issueKey: 'ALP-412', isBoardKey: true, localKey: 'ALP-4' }]
+    loadSettings(saved({ dailyPlan: { tasks, tags: [] } as unknown as SavedState['dailyPlan'] }))
+    expect(dailyPlan.tasks[0].localKey).toBe('ALP-4')
+  })
+
   it('drops malformed reminders without crashing', () => {
     loadSettings(
       saved({

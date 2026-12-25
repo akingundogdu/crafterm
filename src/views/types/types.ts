@@ -450,6 +450,7 @@ export interface DailyPlanTask {
   projectId?: string // owning ProjectNode id (gives cwd + issue-key prefix)
   issueKey?: string // stable key assigned once on task creation from the project prefix (e.g. CRF-12)
   isBoardKey?: boolean // issueKey is a PM board ticket's key, not a locally counted one
+  localKey?: string // the local key a task had before it took a board key; its worktree folder still carries it
   worktreeSlug?: string // optional suffix appended to the issue key for the worktree branch/name (e.g. CRF-12-slug)
   createdAt: number
   updatedAt: number

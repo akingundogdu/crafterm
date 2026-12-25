@@ -2,13 +2,13 @@ import { Store } from '@geajs/core'
 import composerStore from './agent-composer.store'
 
 // Non-view module for the composer's PianoPal PM controls: the "Create ticket" toggle and
-// the existing ticket's key input. The selection lives in the composer store, which also
-// creates the ticket on submit.
+// the existing ticket's key input. Nothing here talks to PianoPal: the choices, which live
+// in the composer store, only shape the prompt Claude receives (see buildPmPreamble).
 
 export const PM_KEY_PLACEHOLDER = 'PM ticket key'
 export const PM_CREATE_TEXT = 'Create ticket'
 export const PM_CREATE_TITLE =
-  'Create a PianoPal PM ticket first; its key names the task, the branch and the terminal'
+  'Claude creates a PianoPal PM ticket when the session starts; its key then names the task'
 export const PM_CREATE_IGNORED_TITLE = 'Ignored: a PM ticket key is set, so that existing ticket is used instead'
 
 class ComposerPmTicketStore extends Store {
