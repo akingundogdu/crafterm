@@ -24,6 +24,20 @@
   font-size: 10px;
   white-space: nowrap;
 }
+/* The session is connected to a Slack thread: what Claude writes here is posted there. */
+.pane-header-slack {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  color: var(--accent);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.pane-header-slack-paused {
+  border-color: var(--border);
+  color: var(--text-mute);
+}
 body.dragging-pane .pane-header {
   cursor: grabbing;
 }

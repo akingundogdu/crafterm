@@ -9,6 +9,7 @@ interface FakePty {
   resize: ReturnType<typeof vi.fn>
   kill: ReturnType<typeof vi.fn>
   pid: number
+  process: string
   emitExit: () => void
 }
 
@@ -26,6 +27,7 @@ vi.mock('node-pty', () => ({
       resize: vi.fn(),
       kill: vi.fn(),
       pid: 1234,
+      process: 'zsh',
       emitExit: () => exitCbs.forEach((cb) => cb())
     }
     spawned.push(p)
@@ -173,6 +175,39 @@ describe('terminal.manager bookkeeping', () => {
     terminal.resize(id, 90, 25)
     expect(mainWc.send).toHaveBeenCalledWith('popout:resized', { id, cols: 90, rows: 25 })
     terminal.deletePopout(id)
+  })
+
+  it('gives main the terminal of a pane by its stable id, until the pane is gone', () => {
+    const id = terminal.create(fakeSender() as AnyWc, { env: { CRAFTERM_PANE_ID: 'stable-1' } })
+    opened.push(id)
+    const p = spawned[spawned.length - 1]
+    const pane = terminal.terminalOfPane('stable-1')
+    expect(terminal.terminalOfPane('stable-2')).toBeNull()
+
+    expect(pane?.foreground()).toBe('zsh')
+    p.process = 'claude'
+    expect(pane?.foreground()).toBe('claude')
+
+    terminal.write(id, 'dra')
+    pane?.write('ft')
+    expect(pane?.prompt()).toMatchObject({ text: 'draft', isUnknown: false })
+    expect(p.write).toHaveBeenLastCalledWith('ft')
+
+    p.emitExit()
+    expect(pane?.foreground()).toBeNull()
+    expect(terminal.terminalOfPane('stable-1')).toBeNull()
+  })
+
+  it('reports draining from the first kill until a new pane starts', async () => {
+    mk()
+    expect(terminal.isDraining()).toBe(false)
+    const drained = terminal.drain()
+    expect(terminal.isDraining()).toBe(true)
+    spawned[spawned.length - 1].emitExit()
+    await drained
+    expect(terminal.isDraining()).toBe(true)
+    mk()
+    expect(terminal.isDraining()).toBe(false)
   })
 
   it('drain resolves once every pty has exited', async () => {

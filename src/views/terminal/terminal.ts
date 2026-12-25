@@ -9,6 +9,7 @@ import { onPaneTitle, applyPaneRenameToTab } from './osc-title'
 import { onBell } from './activity-detection'
 import { refreshPaneInfo } from './pane-info'
 import { loadPmTicketLink } from './pm-ticket-link'
+import { syncSlackChip } from './slack-link'
 import { setupPaneDnd } from '@views/pane/pane'
 import { isPaneTiled } from '@views/screens/content/content.store'
 import { createPaneHeader } from './components/pane-header'
@@ -112,6 +113,7 @@ export async function createPane(cwd?: string, opts?: CreatePaneOptions): Promis
   applyPaneTheme(pane)
   void refreshPaneInfo(pane)
   void loadPmTicketLink(pane)
+  syncSlackChip(pane)
   return id
 }
 

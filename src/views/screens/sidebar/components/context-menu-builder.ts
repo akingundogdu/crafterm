@@ -3,7 +3,8 @@ import { UITexts } from '@texts'
 import { startBackgroundProcess } from '@services/bgproc'
 import { state, settings, paneActions } from '@views/state/spine'
 import { persistence } from '@repositories/persistence.service'
-import { ancestorFolders } from '@views/tree/tree'
+import { ancestorFolders, tabPaneIds } from '@views/tree/tree'
+import { slackTabMenuItem } from '@views/terminal/slack-link'
 import {
   selectTab,
   closeTab,
@@ -103,6 +104,8 @@ export function buildMenu(node: SidebarNode, ctx: MenuContext): ContextMenuItem[
         () => changeTabWorkStatus(node.id, null)
       )
     })
+    const slack = slackTabMenuItem(tabPaneIds(node))
+    if (slack) items.push(slack)
     // Cmd+click marks extra terminals; with more than one marked, show them tiled
     // in the content area (todomraex8usk1). A view only — nothing moves.
     const marked = multiSelectedIds()

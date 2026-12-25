@@ -1,0 +1,98 @@
+// @vitest-environment happy-dom
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const slackService = vi.hoisted(() => ({ status: vi.fn(), configure: vi.fn(), setToken: vi.fn(), removeToken: vi.fn(), test: vi.fn() }))
+const promptConfirm = vi.hoisted(() => vi.fn())
+vi.mock('@services', () => ({ slackService }))
+vi.mock('@views/components/dialog/confirm', () => ({ promptConfirm }))
+
+const { buildSlackSettings } = await import('@views/screens/settings/tabs/slack/slack-settings')
+
+const TOKEN = 'xoxb-1234567890-test'
+
+function find<T extends HTMLElement = HTMLElement>(host: HTMLElement, name: string): T {
+  const el = host.querySelector<T>(`.slack-settings-${name}`)
+  if (!el) throw new Error(`no ${name}`)
+  return el
+}
+
+async function mount(): Promise<HTMLElement> {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  buildSlackSettings(host)
+  await vi.waitFor(() => expect(find<HTMLInputElement>(host, 'channel').value).toBe('C0123456789'))
+  return host
+}
+
+beforeEach(() => {
+  document.body.innerHTML = ''
+  vi.clearAllMocks()
+  slackService.status.mockResolvedValue({ hasToken: false, channelId: 'C0123456789', ownerId: 'U0OWNER01' })
+  slackService.configure.mockResolvedValue({ ok: true })
+  slackService.setToken.mockResolvedValue({ ok: true })
+})
+
+describe('Slack settings — mount', () => {
+  it('shows the saved IDs and only whether a token is set', async () => {
+    const host = await mount()
+    expect(find<HTMLInputElement>(host, 'owner').value).toBe('U0OWNER01')
+    expect(find<HTMLInputElement>(host, 'token').type).toBe('password')
+    expect(find(host, 'token-state').textContent?.trim()).toBe('Not set')
+  })
+
+  it('saves the IDs and a new token, then clears the token field', async () => {
+    const host = await mount()
+    find<HTMLInputElement>(host, 'token').value = TOKEN
+    find(host, 'save').click()
+    await vi.waitFor(() => expect(find(host, 'token-state').textContent).toContain('Set.'))
+    expect(slackService.configure).toHaveBeenCalledWith({ channelId: 'C0123456789', ownerId: 'U0OWNER01' })
+    expect(slackService.setToken).toHaveBeenCalledWith(TOKEN)
+    await vi.waitFor(() => expect(find<HTMLInputElement>(host, 'token').value).toBe(''))
+    expect(host.innerHTML).not.toContain(TOKEN)
+  })
+
+  it('leaves the stored token alone when the field is empty', async () => {
+    const host = await mount()
+    find(host, 'save').click()
+    await vi.waitFor(() => expect(find(host, 'message').textContent?.trim()).toBe('Saved.'))
+    expect(slackService.setToken).not.toHaveBeenCalled()
+  })
+
+  it('L3: removes the token only after a confirmation', async () => {
+    slackService.status.mockResolvedValue({ hasToken: true, channelId: 'C0123456789', ownerId: 'U0OWNER01' })
+    slackService.removeToken.mockResolvedValue({ ok: true })
+    const host = await mount()
+    const button = find<HTMLButtonElement>(host, 'remove')
+    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    promptConfirm.mockResolvedValue(false)
+    button.click()
+    await vi.waitFor(() => expect(promptConfirm).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    expect(slackService.removeToken).not.toHaveBeenCalled()
+
+    promptConfirm.mockResolvedValue(true)
+    button.click()
+    await vi.waitFor(() => expect(find(host, 'token-state').textContent?.trim()).toBe('Not set'))
+    expect(slackService.removeToken).toHaveBeenCalledTimes(1)
+  })
+
+  it('explains a malformed ID and does not test then', async () => {
+    slackService.configure.mockResolvedValue({ ok: false, error: 'invalid_channel' })
+    const host = await mount()
+    find(host, 'test').click()
+    await vi.waitFor(() => expect(find(host, 'error').textContent).toContain('not a channel ID'))
+    expect(slackService.test).not.toHaveBeenCalled()
+  })
+
+  it('tests the saved settings and shows the outcome', async () => {
+    slackService.test.mockResolvedValue({ ok: false, reason: 'invalid_auth' })
+    const host = await mount()
+    find(host, 'test').click()
+    await vi.waitFor(() => expect(find(host, 'error').textContent).toContain('rejected the bot token'))
+
+    slackService.test.mockResolvedValue({ ok: true })
+    find(host, 'test').click()
+    await vi.waitFor(() => expect(find(host, 'message').textContent).toContain('can sign in'))
+    expect(host.querySelector('.slack-settings-error')).toBeNull()
+  })
+})

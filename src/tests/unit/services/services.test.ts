@@ -18,6 +18,7 @@ import {
   dockerService,
   prService,
   secretsService,
+  slackService,
   iosService,
   appService,
   deployService,
@@ -194,6 +195,17 @@ const ENTRIES: Entry[] = [
   { ns: 'secrets', method: 'set', kind: 'invoke', channel: 'secrets:set', args: ['e', 'k', 'v'], payload: { entryId: 'e', key: 'k', value: 'v' } },
   { ns: 'secrets', method: 'delete', kind: 'invoke', channel: 'secrets:delete', args: ['e', 'k'], payload: { entryId: 'e', key: 'k' } },
 
+  // ── slack ──
+  { ns: 'slack', method: 'status', kind: 'invoke', channel: 'slack:status', args: [], payload: undefined },
+  { ns: 'slack', method: 'configure', kind: 'invoke', channel: 'slack:configure', args: [{ channelId: 'c', ownerId: 'o' }], payload: { channelId: 'c', ownerId: 'o' } },
+  { ns: 'slack', method: 'setToken', kind: 'invoke', channel: 'slack:setToken', args: ['t'], payload: { token: 't' } },
+  { ns: 'slack', method: 'removeToken', kind: 'invoke', channel: 'slack:removeToken', args: [], payload: undefined },
+  { ns: 'slack', method: 'test', kind: 'invoke', channel: 'slack:test', args: [], payload: undefined },
+  { ns: 'slack', method: 'connect', kind: 'invoke', channel: 'slack:connect', args: ['p', 'title'], payload: { paneStableId: 'p', title: 'title' } },
+  { ns: 'slack', method: 'disconnect', kind: 'invoke', channel: 'slack:disconnect', args: ['p'], payload: { paneStableId: 'p' } },
+  { ns: 'slack', method: 'onChanged', kind: 'listen', channel: 'slack:changed', args: [cb] },
+  { ns: 'slack', method: 'onFailed', kind: 'listen', channel: 'slack:failed', args: [cb] },
+
   // ── ios ──
   { ns: 'ios', method: 'worktreeScript', kind: 'invoke', channel: 'iosWorktree:scriptPath', args: [], payload: undefined },
   { ns: 'ios', method: 'worktreeReport', kind: 'invoke', channel: 'iosWorktree:report', args: ['r', {}], payload: { repoRoot: 'r', cfg: {} } },
@@ -252,6 +264,7 @@ const SERVICES: Record<string, Record<string, (...a: unknown[]) => unknown>> = {
   docker: dockerService,
   pr: prService,
   secrets: secretsService,
+  slack: slackService,
   ios: iosService,
   app: appService,
   deploy: deployService,

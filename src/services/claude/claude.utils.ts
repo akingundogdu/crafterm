@@ -2,7 +2,7 @@ import { BrowserWindow } from 'electron'
 import { emit, Channel } from '@services/channels.main'
 import { join } from 'path'
 import { homedir } from 'os'
-import { statSync, openSync, readSync, closeSync, readdirSync } from 'fs'
+import { existsSync, statSync, openSync, readSync, closeSync, readdirSync } from 'fs'
 
 // Claude encodes a project's cwd into the dir name by replacing "/" and "." with "-".
 export function encodeClaudeCwd(cwd: string): string {
@@ -14,6 +14,22 @@ export function encodeClaudeCwd(cwd: string): string {
 // writes the user's real Claude session data.
 export const claudeProjectsDir = (): string =>
   process.env.CRAFTERM_CLAUDE_DIR || join(homedir(), '.claude', 'projects')
+
+// The transcript of a session, or null. The encoded project-dir name is lossy and a session
+// keeps the dir it started in, so every project dir is checked.
+export function findTranscript(sessionId: string): string | null {
+  if (!/^[\w-]+$/.test(sessionId)) return null
+  const root = claudeProjectsDir()
+  try {
+    for (const dir of readdirSync(root)) {
+      const path = join(root, dir, `${sessionId}.jsonl`)
+      if (existsSync(path)) return path
+    }
+  } catch {
+    // no projects dir yet
+  }
+  return null
+}
 
 // Read just the head of a file (session prompts/cwd live near the top).
 export function readHead(path: string, bytes = 16384): string {

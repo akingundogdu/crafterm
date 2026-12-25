@@ -7,7 +7,8 @@ import { Channel } from '@services/channels'
 import { env as appEnv, ENV_NAMES } from '@configs/environment-variables'
 import { resolveShell } from '../shell-resolver/shell-resolver.service'
 import { claudeCtxDir, claudeSessionMapDir, claudeWaitingDir, pmTicketDir } from '../paths/paths.service'
-import type { TerminalManagerDeps } from './terminal.manager.types'
+import { newPromptState, nextPrompt, type PromptState } from './terminal.manager.utils'
+import type { PaneTerminal, TerminalManagerDeps } from './terminal.manager.types'
 
 // One real PTY (zsh) per terminal pane, keyed by an id we hand back to the renderer.
 const ptys = new Map<string, pty.IPty>()
@@ -15,7 +16,11 @@ const ptys = new Map<string, pty.IPty>()
 const owners = new Map<string, WebContents>()
 // Open pop-out windows, keyed by the pane id they host.
 const popouts = new Map<string, BrowserWindow>()
+// What terminalOfPane needs to know about each interactive pane, keyed by pty id.
+const paneRecords = new Map<string, { stableId: string; startedAt: number; prompt: PromptState }>()
 let seq = 0
+// True from the moment every pty is being killed (quit or update) until a new one starts.
+let isDrainStarted = false
 
 let deps: TerminalManagerDeps = {
   getMainWindow: () => null,
@@ -93,6 +98,7 @@ export function create(
     env[ENV_NAMES.UserZdotdir] = appEnv.zdotDir() || homedir()
     env[ENV_NAMES.Zdotdir] = deps.getZdotDir()
   }
+  const startedAt = Date.now()
   const p = pty.spawn(shell, ['-l'], {
     name: 'xterm-256color',
     cols: 80,
@@ -121,9 +127,13 @@ export function create(
     }
     ptys.delete(id)
     owners.delete(id)
+    paneRecords.delete(id)
   })
 
   ptys.set(id, p)
+  isDrainStarted = false
+  const stableId = opts?.env?.[ENV_NAMES.PaneId]
+  if (stableId) paneRecords.set(id, { stableId, startedAt, prompt: newPromptState() })
   return id
 }
 
@@ -133,7 +143,34 @@ export function adopt(id: string, sender: WebContents): void {
 }
 
 export function write(id: string, data: string): void {
+  const record = paneRecords.get(id)
+  if (record) record.prompt = nextPrompt(record.prompt, data, Date.now())
   ptys.get(id)?.write(data)
+}
+
+// The live terminal of the pane with this stable id (CRAFTERM_PANE_ID), or null.
+export function terminalOfPane(stableId: string): PaneTerminal | null {
+  for (const [id, record] of paneRecords) {
+    if (record.stableId !== stableId || !ptys.has(id)) continue
+    return {
+      startedAt: record.startedAt,
+      foreground: () => {
+        try {
+          return ptys.get(id)?.process ?? null
+        } catch {
+          return null // the pty closed under us
+        }
+      },
+      write: (data) => write(id, data),
+      dismiss: () => ptys.get(id)?.write('\x1b'),
+      prompt: () => record.prompt
+    }
+  }
+  return null
+}
+
+export function isDraining(): boolean {
+  return isDrainStarted
 }
 
 export function resize(id: string, cols: number, rows: number): void {
@@ -151,6 +188,7 @@ export function kill(id: string): void {
   ptys.get(id)?.kill()
   ptys.delete(id)
   owners.delete(id)
+  paneRecords.delete(id)
 }
 
 // --- Accessors for callers still living in index.ts (background processes,
@@ -208,6 +246,7 @@ export function deletePopout(id: string): void {
 export async function drain(): Promise<void> {
   const entries = [...ptys.values()]
   if (entries.length === 0) return
+  isDrainStarted = true
   await Promise.all(
     entries.map(
       (p) =>

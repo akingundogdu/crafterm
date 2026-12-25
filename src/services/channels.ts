@@ -59,6 +59,13 @@ import type {
   ProjectDeployments
 } from './pr/pr.types'
 import type { SecretsResult } from './secrets/secrets.types'
+import type {
+  SlackConfig,
+  SlackFailure,
+  SlackResult,
+  SlackSettingsResult,
+  SlackStatus
+} from './slack/slack.types'
 import type { IosWorktreeReport, IosTargets, SavedIosConfig } from './ios/ios.types'
 import type { BuildInfo, RepoGit } from './app/app.types'
 import type { DeployResult } from './deploy/deploy.types'
@@ -173,6 +180,17 @@ export const Channel = {
     WriteLink: 'pmTicket:writeLink',
     ReadLinks: 'pmTicket:readLinks',
     LinkChanged: 'pmTicket:linkChanged'
+  },
+  Slack: {
+    Status: 'slack:status',
+    Configure: 'slack:configure',
+    SetToken: 'slack:setToken',
+    RemoveToken: 'slack:removeToken',
+    Test: 'slack:test',
+    Connect: 'slack:connect',
+    Disconnect: 'slack:disconnect',
+    Changed: 'slack:changed',
+    Failed: 'slack:failed'
   },
   Notebook: {
     Tree: 'notebook:tree',
@@ -508,6 +526,17 @@ export const channels = {
     { root: string; paths: string[] },
     { ok: boolean; error?: string; projects: ProjectDeployments[] }
   >(),
+
+  // ── slack (Claude session ↔ Slack thread) ──
+  [Channel.Slack.Status]: rpc<void, SlackStatus>(),
+  [Channel.Slack.Configure]: rpc<SlackConfig, SlackSettingsResult>(),
+  [Channel.Slack.SetToken]: rpc<{ token: string }, SlackSettingsResult>(),
+  [Channel.Slack.RemoveToken]: rpc<void, SlackSettingsResult>(),
+  [Channel.Slack.Test]: rpc<void, SlackResult>(),
+  [Channel.Slack.Connect]: rpc<{ paneStableId: string; title: string }, SlackResult>(),
+  [Channel.Slack.Disconnect]: rpc<{ paneStableId: string }, void>(),
+  [Channel.Slack.Changed]: evt<SlackStatus>(),
+  [Channel.Slack.Failed]: evt<SlackFailure>(),
 
   // ── secrets ──
   [Channel.Secrets.Available]: rpc<void, boolean>(),
