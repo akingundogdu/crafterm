@@ -130,6 +130,7 @@ export interface TreePanel {
 // A flattened, filter-applied, top-to-bottom render item (row or header). Only
 // primitives + the row data live here (the reactive store never holds DOM).
 export interface FlatRow {
+  id: string // unique in the list; gea keys the rows by it
   kind: 'row'
   row: TreeRow
   depth: number
@@ -138,6 +139,7 @@ export interface FlatRow {
   num: number // 0-based index among visible rows (drives the order number)
 }
 export interface FlatHeader {
+  id: string
   kind: 'header'
   section: TreeSectionData
 }

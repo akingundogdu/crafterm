@@ -53,7 +53,7 @@ export function flattenSections(
     list.forEach((row, i) => {
       const isLast = i === list.length - 1
       rowById.set(row.id, row)
-      items.push({ kind: 'row', row, depth, guides: [...guides], isLast, num })
+      items.push({ id: 'r:' + row.id, kind: 'row', row, depth, guides: [...guides], isLast, num })
       num++
       if (row.isContainer && row.children && (filtering || !row.collapsed)) {
         walk(row.children, depth + 1, [...guides, !isLast])
@@ -67,7 +67,7 @@ export function flattenSections(
     const headerIndex = items.length
     if (hasHeader) {
       sectionById.set(section.id, section)
-      items.push({ kind: 'header', section })
+      items.push({ id: 'h:' + section.id, kind: 'header', section })
     }
     walk(section.rows, 0, [])
     // Empty section → drop its header. A collapsed section keeps it: its rows are hidden on purpose.
@@ -156,12 +156,21 @@ export function dropClass(pos: DropPos): string {
 export class TreeStore extends Store {
   flat: FlatItem[] = []
   rev = 0
+  // The view that is on screen; each re-mount takes the next number (see `startView`).
+  viewId = 0
   renamingId: string | null = null
   selectedId: string | null = null
 
   setFlat(items: FlatItem[]): void {
     this.flat = items
     this.rev++
+  }
+
+  // Give the next view its number. The list of the view it replaces then turns empty,
+  // which is the only way gea lets go of the rows of a keyed list.
+  startView(): number {
+    this.viewId++
+    return this.viewId
   }
 
   setRenaming(id: string | null): void {

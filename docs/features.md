@@ -196,7 +196,7 @@ Three process-level layers:
 
 ### Modes & search
 - **Five modes (Terminal/Notebook/Database/Docker/Accounts)** — tab strip switches content. **Verify:** click each → content + placeholder change.
-- **Shared search** — filters current mode; ArrowDown focuses list, Esc clears. **Verify:** type → filtered; Esc → clears.
+- **Shared search** — filters current mode; ArrowDown focuses list, Esc clears and leaves the box. While it holds text, a round × at its right end clears it and keeps the focus. **Verify:** type → filtered, × appears; click × → full list, × gone, box still focused; Esc → clears.
 
 ### Layout
 - **Collapse (Cmd+B)** — **Verify:** Cmd+B toggles.
