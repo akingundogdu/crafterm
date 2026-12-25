@@ -179,7 +179,8 @@ describe('AgentComposerStore', () => {
       isPlanMode: true,
       model: null,
       effort: null,
-      isUltrathink: false
+      isUltrathink: false,
+      shouldOmitKey: true
     })
   })
 
@@ -194,7 +195,8 @@ describe('AgentComposerStore', () => {
       isPlanMode: false,
       model: null,
       effort: null,
-      isUltrathink: false
+      isUltrathink: false,
+      shouldOmitKey: true
     })
   })
 
@@ -1021,23 +1023,24 @@ describe('the "Create ticket" toggle', () => {
     expect(stopAwaitingBoardKey).not.toHaveBeenCalled()
   })
 
-  it('lets an existing key win: its own instruction, the local key kept, nothing registered', async () => {
+  it('lets an existing key win: its own instruction, no local key, nothing registered', async () => {
     store.togglePmTicketMode()
     store.setPmTicketKey('PP-12')
 
     await store.submit(TEXT)
 
     expect(launchOpts().promptPreamble).toBe(KEY_PREAMBLE)
-    expect(launchOpts().shouldOmitKey).toBeUndefined()
+    expect(launchOpts().shouldOmitKey).toBe(true)
     expect(launchOpts().paneStableId).toBeUndefined()
     expect(awaitBoardKey).not.toHaveBeenCalled()
   })
 
-  it('registers nothing with the toggle off', async () => {
+  it.each(['local', 'worktree'] as const)('sends no key and registers nothing with the toggle off (%s)', async (mode) => {
+    store.setMode(mode)
     store.isCreatePmTicket = false
     await store.submit(TEXT)
     expect(launchOpts().promptPreamble).toBeUndefined()
-    expect(launchOpts().shouldOmitKey).toBeUndefined()
+    expect(launchOpts().shouldOmitKey).toBe(true)
     expect(awaitBoardKey).not.toHaveBeenCalled()
   })
 })
