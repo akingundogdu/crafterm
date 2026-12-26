@@ -26,7 +26,12 @@ const settingsErrors: Record<SlackSettingsError, string> = {
   invalid_token: 'This is not a bot token. It starts with xoxb-.',
   invalid_channel: 'This is not a channel ID. It starts with C or G, for example C0123456789.',
   invalid_owner: 'This is not a member ID. It starts with U or W, for example U0123456789.',
-  not_stored: 'The settings could not be saved.'
+  not_stored: 'The settings could not be saved.',
+  no_token: 'Set the bot token first.',
+  permission_socket: 'Crafterm could not open its socket for permission requests. Is another Crafterm running?',
+  claude_settings_broken:
+    'Crafterm could not read ~/.claude/settings.json as valid settings, so it left the file as it is. Permission prompts are answered on the Mac only. Correct the file and try again.',
+  claude_settings_failed: 'Crafterm could not change ~/.claude/settings.json. Permission prompts are answered on the Mac only.'
 }
 
 export const Slack = {
@@ -54,6 +59,12 @@ export const Slack = {
     channelId: 'Channel ID',
     ownerId: 'Your Slack member ID',
     ownerHint: 'Only replies from this member reach Claude.',
+    permissions: 'Answer permission prompts from Slack',
+    permissionsWarning: 'Anyone who can post as you in Slack can then let Claude run commands on this Mac.',
+    permissionsHint:
+      'Adds a hook to ~/.claude/settings.json. A Claude session that is already running may need a restart to use it.',
+    permissionsOn: 'Permission prompts of connected sessions can be answered in their thread.',
+    permissionsOff: 'Permission prompts are answered on the Mac only.',
     save: 'Save',
     saved: 'Saved.',
     remove: 'Remove token',

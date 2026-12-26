@@ -2,8 +2,10 @@ import { open, readdir, stat } from 'fs/promises'
 import { basename, join } from 'path'
 import type { PaneTerminal } from '@core/services/terminal.manager/terminal.manager.types'
 import { SlackError, type SlackApi } from './slack-api.service'
+import { PermissionDesk, type PermissionCall } from './slack-permission.service'
+import { parsePermissionPrompt } from './slack-permission.utils'
 import { isChannelId, isMemberId, loadSlackState, saveSlackState } from './slack-store.service'
-import { isNewerTs, oneLine, ownerReplies, toPrompt, toSlackParts } from './slack-text.utils'
+import { escapeSlack, isNewerTs, oneLine, ownerReplies, toPrompt, toSlackParts } from './slack-text.utils'
 import {
   applyEntry,
   completeLines,
@@ -42,6 +44,7 @@ const SUBMIT_DELAY_MS = 200
 const TURN_START_MS = 20_000
 const PRIME_BYTES = 1024 * 1024
 const HOLD_REPEAT_MS = 60_000
+const HANDLED_MAX = 500
 const DAY_MS = 24 * 60 * 60_000
 const EXPIRE_MS = 7 * DAY_MS
 
@@ -49,6 +52,9 @@ const EXPIRE_MS = 7 * DAY_MS
 // draft but is none. Any other unsent text holds a reply back: pasted behind a "!" it would
 // even run as a shell command.
 const DIALOG_KEYS = /^[\dyn]{0,8}$/i
+
+// Dialogs with a flow of their own: a permission hook runs for them too.
+const OWN_DIALOGS = ['AskUserQuestion', 'ExitPlanMode']
 
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~'
@@ -64,10 +70,10 @@ type HoldReason = 'busy' | 'permission' | 'question' | 'agent' | 'draft' | 'menu
 
 const HOLD_TEXT: Record<HoldReason, string> = {
   busy: 'Claude is still working. If it already stopped on the Mac, send a prompt there.',
-  permission: 'a permission prompt or a running tool has to finish on the Mac.',
+  permission: 'a permission prompt or a running tool has to finish first.',
   question: 'the open question could not be closed from here. Answer it on the Mac.',
   agent:
-    'a background agent has an open tool call and may ask for a permission on the Mac. It goes on when that call ends. If the agent was stopped, restart Crafterm.',
+    'a background agent has an open tool call and may ask for a permission. It goes on when that call ends. If the agent was stopped, restart Crafterm.',
   draft: 'the prompt on the Mac may hold unsent text. Send it, or clear it with Ctrl-C while Claude is idle.',
   menu: 'a menu or an editor may be open in the terminal. Send any prompt on the Mac to go on.',
   session: 'Claude is starting, or another Claude session was started in this terminal. Send a prompt on the Mac to go on.'
@@ -157,6 +163,7 @@ interface Live {
   agents: Map<string, AgentFile>
   notes: { id: string; text: string }[] // what the thread has to be told about single replies
   hold: { reason: HoldReason; since: number } | null
+  desk: PermissionDesk
 }
 
 // Connects Claude sessions to Slack threads. One loop serves every connection: it reads new
@@ -174,6 +181,7 @@ export class SlackService {
   private timer: NodeJS.Timeout | null = null
   private isStopped = false
   private isUnsaved = false
+  private isAnsweringPermissions = false
 
   constructor(private readonly deps: SlackServiceDeps) {}
 
@@ -182,6 +190,7 @@ export class SlackService {
   start(): void {
     const saved = loadSlackState(this.deps.statePath())
     this.config = saved.config
+    this.isAnsweringPermissions = saved.isAnsweringPermissions
     for (const conn of saved.connections) this.lives.set(conn.paneStableId, this.newLive(conn))
     this.schedule()
   }
@@ -193,6 +202,7 @@ export class SlackService {
     this.isStopped = true
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+    for (const live of this.lives.values()) live.desk.closeAll()
     if (this.lives.size || this.isUnsaved) this.persist()
     for (const live of this.lives.values()) if (live.aliveSince) void this.postClosing(live, QUIT_TEXT)
   }
@@ -203,6 +213,7 @@ export class SlackService {
       ...this.config,
       hasToken,
       isReady: hasToken && this.config.channelId !== '' && this.config.ownerId !== '',
+      isAnsweringPermissions: this.isAnsweringPermissions,
       connectedPaneIds: [...this.lives.keys()],
       pausedPaneIds: [...this.lives].flatMap(([id, live]) => (live.aliveSince ? [] : [id]))
     }
@@ -223,6 +234,53 @@ export class SlackService {
     }
     this.deps.onChange(this.status())
     return { ok: true }
+  }
+
+  // Turns answering permission prompts from the threads on or off. Off holds whatever the disk
+  // says; on is refused when it cannot be saved.
+  setPermissionAnswers(isOn: boolean): boolean {
+    if (this.isAnsweringPermissions === isOn) return true
+    this.isAnsweringPermissions = isOn
+    if (isOn) {
+      try {
+        this.save()
+      } catch {
+        this.isAnsweringPermissions = false
+        return false
+      }
+    } else {
+      for (const live of this.lives.values()) live.desk.closeAll()
+      this.persist()
+      this.schedule()
+    }
+    this.deps.onChange(this.status())
+    return true
+  }
+
+  // A permission dialog opened in some pane. Only one of a connected session is asked about in
+  // its thread; for every other one the hook is let go at once.
+  permissionAsked(call: PermissionCall): void {
+    const ignored = this.askInThread(call)
+    if (!ignored) return
+    call.close()
+    console.info(`[slack] permission request ignored: ${ignored}`)
+  }
+
+  private askInThread(call: PermissionCall): string | null {
+    if (!this.isAnsweringPermissions) return 'off'
+    const live = this.lives.get(call.paneStableId)
+    if (!live?.aliveSince) return 'not_connected'
+    const prompt = parsePermissionPrompt(call.payload)
+    if (!prompt) return 'malformed'
+    if (OWN_DIALOGS.includes(prompt.toolName)) return 'own_dialog'
+    if (prompt.sessionId !== live.conn.sessionId) return 'other_session'
+    if (!this.canType(live)) return 'not_ours'
+    const now = this.deps.now()
+    live.desk.open(call, prompt, now)
+    // The owner may answer at once, also in a thread that was quiet.
+    live.lastActivityAt = now
+    live.nextPollAt = 0
+    return null
   }
 
   // Another token can belong to another bot, and what failed before may work now.
@@ -333,7 +391,8 @@ export class SlackService {
       hadTerminal: false,
       agents: new Map(),
       notes: [],
-      hold: null
+      hold: null,
+      desk: new PermissionDesk(conn)
     }
   }
 
@@ -344,6 +403,7 @@ export class SlackService {
     try {
       saveSlackState(this.deps.statePath(), {
         config: this.config,
+        isAnsweringPermissions: this.isAnsweringPermissions,
         connections: [...this.lives.values()].map((live) => live.conn)
       })
       this.isUnsaved = false
@@ -424,6 +484,9 @@ export class SlackService {
       permissionId: null,
       queuedTs: null,
       toldHolds: [],
+      permissionRequests: [],
+      permissionCount: 0,
+      handledTs: [],
       aliveAt: this.deps.now()
     })
     try {
@@ -452,6 +515,7 @@ export class SlackService {
   private async end(live: Live, reason: EndReason): Promise<void> {
     if (live.isClosed) return
     live.isClosed = true
+    live.desk.closeAll()
     this.lives.delete(live.conn.paneStableId)
     this.forgetReports(live)
     this.persist()
@@ -622,13 +686,17 @@ export class SlackService {
       })
     }
     // A pending tool call is either running or waiting for a permission. Only the waiting
-    // hook tells, when it marked the pane after the call was made.
-    if (phase.kind === 'tool' && conn.permissionId !== phase.id) {
+    // hook tells, when it marked the pane after the call was made. A request below says more.
+    if (phase.kind === 'tool' && conn.permissionId !== phase.id && !live.desk.hasRequestSince(phase.at)) {
       if ((this.deps.waitingSince(conn.paneStableId) ?? 0) >= Math.max(phase.at, 1)) {
         await this.postParts(live, `permission:${phase.id}`, [PERMISSION_TEXT], () => {
           conn.permissionId = phase.id
         })
       }
+    }
+    for (let post = live.desk.nextPost(); post; post = live.desk.nextPost()) {
+      await this.postParts(live, post.id, [post.text], post.onDone)
+      if (live.isClosed) return
     }
     for (let note = live.notes[0]; note; note = live.notes[0]) {
       await this.postParts(live, note.id, [note.text], () => live.notes.shift())
@@ -642,6 +710,8 @@ export class SlackService {
     const { conn, hold } = live
     const newestTs = live.inbox.at(-1)?.ts ?? live.pasted?.ts
     if (!newestTs || !hold) return
+    // The reply was already told that a request is open, and how to answer it.
+    if (hold.reason === 'permission' && live.desk.hasOpen()) return
     const isNew = isNewerTs(newestTs, conn.queuedTs ?? '0')
     const told = isNew ? [] : conn.toldHolds
     if (told.includes(hold.reason) || (!isNew && this.deps.now() - hold.since < HOLD_REPEAT_MS)) return
@@ -712,13 +782,27 @@ export class SlackService {
       threadTs: conn.threadTs,
       afterTs: live.polledTs
     })
-    for (const { ts, user, text } of accepted) {
-      const prompt = toPrompt(text)
+    live.desk.learn(messages)
+    let hasHandled = false
+    for (const reply of accepted) {
+      const { ts, user, text } = reply
+      // Read again after a restart, because an older reply still waited then.
+      if (conn.handledTs.includes(ts)) continue
+      const { isPrompt, note } = live.desk.judge(reply)
+      const prompt = isPrompt ? toPrompt(text) : null
+      if (note && (prompt || !isPrompt)) live.notes.push({ id: `answer:${ts}`, text: escapeSlack(note) })
+      if (!isPrompt) {
+        const later = conn.handledTs.filter((t) => isNewerTs(t, conn.lastSeenTs))
+        conn.handledTs = [...later, ts].slice(-HANDLED_MAX)
+        hasHandled = true
+        continue
+      }
       if (prompt === null) live.notes.push({ id: `undelivered:${ts}`, text: NO_TEXT })
       else live.inbox.push({ ts, user, prompt })
     }
     for (const { ts } of messages) if (isNewerTs(ts, live.polledTs)) live.polledTs = ts
     if (accepted.length) live.lastActivityAt = now
+    if (hasHandled && live.inbox.length) this.persist()
     this.settleSeen(live)
     const awake = [...this.lives.values()].filter((other) => other.aliveSince).length
     const busyInterval = Math.max(TICK_MS, POLL_SPACING_MS * awake)
@@ -730,6 +814,7 @@ export class SlackService {
   private settleSeen(live: Live): void {
     if (live.inbox.length || live.conn.lastSeenTs === live.polledTs) return
     live.conn.lastSeenTs = live.polledTs
+    live.conn.handledTs = []
     this.save()
   }
 

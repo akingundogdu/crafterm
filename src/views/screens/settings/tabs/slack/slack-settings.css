@@ -23,6 +23,17 @@
   font-size: 12px;
   color: var(--text-mute);
 }
+.slack-settings-permissions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.slack-settings-permissions-input {
+  margin: 0;
+}
+.slack-settings-permissions-warning {
+  color: var(--text-dim);
+}
 .slack-settings-actions {
   display: flex;
   gap: 8px;

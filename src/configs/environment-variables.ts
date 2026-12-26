@@ -33,5 +33,7 @@ export const ENV_NAMES = {
   // Dir where each pane's PM ticket link is kept (keyed by CRAFTERM_PANE_ID).
   PmTicketDir: 'CRAFTERM_PM_TICKET_DIR',
   // Dir where the statusline bridge stores each pane's latest Claude statusline JSON (keyed by CRAFTERM_PANE_ID).
-  CtxDir: 'CRAFTERM_CTX_DIR'
+  CtxDir: 'CRAFTERM_CTX_DIR',
+  // Unix socket on which the permission hook asks main for a decision (see slack-permission-socket.service.ts).
+  PermissionSocket: 'CRAFTERM_PERMISSION_SOCKET'
 } as const

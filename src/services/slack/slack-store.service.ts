@@ -1,6 +1,12 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { dirname } from 'path'
-import type { SlackConfig, SlackConnection, SlackSavedState } from './slack.types'
+import type {
+  SlackConfig,
+  SlackConnection,
+  SlackPermissionOutcome,
+  SlackPermissionRequest,
+  SlackSavedState
+} from './slack.types'
 
 type Json = Record<string, unknown>
 
@@ -24,6 +30,16 @@ function parseConfig(value: unknown): SlackConfig {
   }
 }
 
+const OUTCOMES: SlackPermissionOutcome[] = ['allowed', 'denied', 'mac', 'closed']
+
+function parseRequest(value: unknown): SlackPermissionRequest | null {
+  if (!isObject(value)) return null
+  const { id, number, ts } = value
+  if (typeof id !== 'string' || typeof number !== 'number' || !Number.isSafeInteger(number)) return null
+  const outcome = OUTCOMES.find((o) => o === value.outcome) ?? null
+  return { id, number, ts: typeof ts === 'string' ? ts : null, outcome }
+}
+
 function parseConnection(value: unknown): SlackConnection | null {
   if (!isObject(value)) return null
   const { paneStableId, sessionId, channelId, threadTs, lastSeenTs, offset } = value
@@ -34,7 +50,12 @@ function parseConnection(value: unknown): SlackConnection | null {
     const field = value[key]
     return typeof field === 'string' ? field : null
   }
-  const toldHolds = Array.isArray(value.toldHolds) ? value.toldHolds.filter((v) => typeof v === 'string') : []
+  const strings = (key: string): string[] => {
+    const field = value[key]
+    return Array.isArray(field) ? field.filter((v) => typeof v === 'string') : []
+  }
+  const requests = Array.isArray(value.permissionRequests) ? value.permissionRequests : []
+  const { permissionCount } = value
   const aliveAt = typeof value.aliveAt === 'number' ? value.aliveAt : Date.now()
   return {
     paneStableId,
@@ -48,7 +69,10 @@ function parseConnection(value: unknown): SlackConnection | null {
     questionId: nullable('questionId'),
     permissionId: nullable('permissionId'),
     queuedTs: nullable('queuedTs'),
-    toldHolds,
+    toldHolds: strings('toldHolds'),
+    permissionRequests: requests.flatMap((r) => parseRequest(r) ?? []),
+    permissionCount: typeof permissionCount === 'number' && Number.isSafeInteger(permissionCount) ? permissionCount : 0,
+    handledTs: strings('handledTs'),
     aliveAt
   }
 }
@@ -65,6 +89,7 @@ export function loadSlackState(path: string): SlackSavedState {
   const saved = isObject(raw) ? raw : {}
   return {
     config: parseConfig(saved.config),
+    isAnsweringPermissions: saved.isAnsweringPermissions === true,
     connections: (Array.isArray(saved.connections) ? saved.connections : []).flatMap((c) => parseConnection(c) ?? [])
   }
 }

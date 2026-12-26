@@ -8,6 +8,7 @@ import type { SlackConfig } from '@services/slack/slack.types'
 // main and only ever learns whether one is stored.
 class SlackSettingsStore extends Store {
   hasToken = false
+  isAnsweringPermissions = false
   busy = false
   message = ''
   isError = false
@@ -27,8 +28,9 @@ function show(message: string, isError: boolean): void {
 export async function loadSlackSettings(): Promise<SlackConfig> {
   show('', false)
   try {
-    const { hasToken, channelId, ownerId } = await slackService.status()
+    const { hasToken, channelId, ownerId, isAnsweringPermissions } = await slackService.status()
     store.hasToken = hasToken
+    store.isAnsweringPermissions = isAnsweringPermissions
     return { channelId, ownerId }
   } catch {
     show(copy.failed, true)
@@ -70,8 +72,32 @@ export async function removeSlackToken(): Promise<void> {
     const { removeTitle: title, removeMessage: message, remove: confirmText } = copy
     if (!(await promptConfirm({ title, message, confirmText }))) return
     const result = await slackService.removeToken()
-    if (result.ok) store.hasToken = false
+    if (result.ok) {
+      store.hasToken = false
+      store.isAnsweringPermissions = false
+    } else {
+      // The token may be gone although Claude's settings could not be changed.
+      const { hasToken, isAnsweringPermissions } = await slackService.status()
+      store.hasToken = hasToken
+      store.isAnsweringPermissions = isAnsweringPermissions
+    }
     show(result.ok ? copy.removed : copy.errors[result.error], !result.ok)
+  } catch {
+    show(copy.failed, true)
+  } finally {
+    store.busy = false
+  }
+}
+
+// Turns answering permission prompts from the thread on or off, and shows what main made of it.
+export async function setPermissionAnswers(isOn: boolean): Promise<void> {
+  if (store.busy) return
+  store.busy = true
+  try {
+    const result = await slackService.setPermissionAnswers(isOn)
+    store.isAnsweringPermissions = (await slackService.status()).isAnsweringPermissions
+    if (result.ok) show(isOn ? copy.permissionsOn : copy.permissionsOff, false)
+    else show(copy.errors[result.error], true)
   } catch {
     show(copy.failed, true)
   } finally {

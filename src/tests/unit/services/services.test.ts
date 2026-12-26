@@ -200,6 +200,7 @@ const ENTRIES: Entry[] = [
   { ns: 'slack', method: 'configure', kind: 'invoke', channel: 'slack:configure', args: [{ channelId: 'c', ownerId: 'o' }], payload: { channelId: 'c', ownerId: 'o' } },
   { ns: 'slack', method: 'setToken', kind: 'invoke', channel: 'slack:setToken', args: ['t'], payload: { token: 't' } },
   { ns: 'slack', method: 'removeToken', kind: 'invoke', channel: 'slack:removeToken', args: [], payload: undefined },
+  { ns: 'slack', method: 'setPermissionAnswers', kind: 'invoke', channel: 'slack:setPermissionAnswers', args: [true], payload: { isOn: true } },
   { ns: 'slack', method: 'test', kind: 'invoke', channel: 'slack:test', args: [], payload: undefined },
   { ns: 'slack', method: 'connect', kind: 'invoke', channel: 'slack:connect', args: ['p', 'title'], payload: { paneStableId: 'p', title: 'title' } },
   { ns: 'slack', method: 'disconnect', kind: 'invoke', channel: 'slack:disconnect', args: ['p'], payload: { paneStableId: 'p' } },
