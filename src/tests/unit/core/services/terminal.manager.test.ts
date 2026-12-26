@@ -79,6 +79,12 @@ describe('terminal.manager bookkeeping', () => {
     expect(env.CRAFTERM_WAITING_DIR).toBe(`${process.env.CRAFTERM_STATE_DIR}/claude-waiting`)
   })
 
+  it('points every pane at the socket of the permission hook', () => {
+    mk()
+    const env = vi.mocked(pty.spawn).mock.lastCall?.[2]?.env ?? {}
+    expect(env.CRAFTERM_PERMISSION_SOCKET).toBe(`${process.env.CRAFTERM_STATE_DIR}/run/permission.sock`)
+  })
+
   it('write/resize delegate to the underlying pty', () => {
     const { id } = mk()
     const p = spawned[spawned.length - 1]

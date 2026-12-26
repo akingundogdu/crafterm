@@ -9,6 +9,7 @@ class SlackClient extends BaseClient {
   configure = (config: SlackConfig) => this.call(Channel.Slack.Configure, config)
   setToken = (token: string) => this.call(Channel.Slack.SetToken, { token })
   removeToken = () => this.call(Channel.Slack.RemoveToken)
+  setPermissionAnswers = (isOn: boolean) => this.call(Channel.Slack.SetPermissionAnswers, { isOn })
   test = () => this.call(Channel.Slack.Test)
   connect = (paneStableId: string, title: string) => this.call(Channel.Slack.Connect, { paneStableId, title })
   disconnect = (paneStableId: string) => this.call(Channel.Slack.Disconnect, { paneStableId })

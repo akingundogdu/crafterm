@@ -74,13 +74,13 @@ export function ownerReplies(
   const { ownerId, botUserId, threadTs, afterTs } = opts
   const seen = new Set<string>()
   const out: SlackReply[] = []
-  for (const { ts, text, user, botId, subtype } of messages) {
+  for (const { ts, text, user, botId, subtype, hasFile } of messages) {
     if (!ownerId || user !== ownerId || botId) continue
     if (subtype && !WRITTEN_SUBTYPES.includes(subtype)) continue
     if (ts === threadTs || !isNewerTs(ts, afterTs) || seen.has(ts)) continue
     if (text.includes(`<@${botUserId}>`) || text.includes(`<@${botUserId}|`)) continue
     seen.add(ts)
-    out.push({ ts, user, text })
+    out.push({ ts, user, text, hasFile })
   }
   return out.sort((a, b) => (isNewerTs(a.ts, b.ts) ? 1 : -1))
 }

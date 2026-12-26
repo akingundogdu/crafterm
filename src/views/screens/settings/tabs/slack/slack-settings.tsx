@@ -1,7 +1,13 @@
 import { Component } from '@geajs/core'
 import { UITexts } from '@texts'
 import './slack-settings.css'
-import store, { loadSlackSettings, removeSlackToken, saveSlackSettings, testSlackSettings } from './slack-settings.store'
+import store, {
+  loadSlackSettings,
+  removeSlackToken,
+  saveSlackSettings,
+  setPermissionAnswers,
+  testSlackSettings
+} from './slack-settings.store'
 
 // Settings -> Slack: the bot token (write-only: it shows only whether one is set), the
 // channel, the owner's member ID, and a connection test. The inputs are uncontrolled.
@@ -9,6 +15,23 @@ class SlackSettingsPanel extends Component {
   tokenInput: HTMLInputElement | null = null
   channelInput: HTMLInputElement | null = null
   ownerInput: HTMLInputElement | null = null
+
+  permissionsInput: HTMLInputElement | null = null
+
+  // The box shows what is stored, not what was clicked.
+  private syncPermissions(): void {
+    if (this.permissionsInput) this.permissionsInput.checked = store.isAnsweringPermissions
+  }
+
+  private togglePermissions = async (): Promise<void> => {
+    await setPermissionAnswers(this.permissionsInput?.checked ?? false)
+    this.syncPermissions()
+  }
+
+  private removeToken = async (): Promise<void> => {
+    await removeSlackToken()
+    this.syncPermissions()
+  }
 
   // Keystrokes inside a field must not reach the app's global keybindings.
   private stop = (e: KeyboardEvent): void => {
@@ -19,6 +42,7 @@ class SlackSettingsPanel extends Component {
     const { channelId, ownerId } = await loadSlackSettings()
     if (this.channelInput) this.channelInput.value = channelId
     if (this.ownerInput) this.ownerInput.value = ownerId
+    this.syncPermissions()
   }
 
   private save = async (): Promise<boolean> => {
@@ -62,6 +86,20 @@ class SlackSettingsPanel extends Component {
           <input type="text" class="slack-settings-owner" ref={this.ownerInput} onKeyDown={this.stop} />
           <span class="slack-settings-hint">{copy.ownerHint}</span>
         </label>
+        <div class="slack-settings-field">
+          <label class="slack-settings-permissions">
+            <input
+              type="checkbox"
+              class="slack-settings-permissions-input"
+              ref={this.permissionsInput}
+              disabled={store.busy || (!store.hasToken && !store.isAnsweringPermissions)}
+              onChange={() => void this.togglePermissions()}
+            />
+            <span>{copy.permissions}</span>
+          </label>
+          <span class="slack-settings-hint slack-settings-permissions-warning">{copy.permissionsWarning}</span>
+          <span class="slack-settings-hint">{copy.permissionsHint}</span>
+        </div>
         <div class="slack-settings-actions">
           <button class="slack-settings-button slack-settings-save" disabled={store.busy} onClick={() => void this.save()}>
             {copy.save}
@@ -72,7 +110,7 @@ class SlackSettingsPanel extends Component {
           <button
             class="slack-settings-button slack-settings-remove"
             disabled={store.busy || !store.hasToken}
-            onClick={() => void removeSlackToken()}
+            onClick={() => void this.removeToken()}
           >
             {copy.remove}
           </button>

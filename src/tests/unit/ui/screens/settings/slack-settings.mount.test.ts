@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const slackService = vi.hoisted(() => ({ status: vi.fn(), configure: vi.fn(), setToken: vi.fn(), removeToken: vi.fn(), test: vi.fn() }))
+const slackService = vi.hoisted(() => ({ status: vi.fn(), configure: vi.fn(), setToken: vi.fn(), removeToken: vi.fn(), setPermissionAnswers: vi.fn(), test: vi.fn() }))
 const promptConfirm = vi.hoisted(() => vi.fn())
 vi.mock('@services', () => ({ slackService }))
 vi.mock('@views/components/dialog/confirm', () => ({ promptConfirm }))
@@ -74,6 +74,33 @@ describe('Slack settings — mount', () => {
     button.click()
     await vi.waitFor(() => expect(find(host, 'token-state').textContent?.trim()).toBe('Not set'))
     expect(slackService.removeToken).toHaveBeenCalledTimes(1)
+  })
+
+  it('turns answering permission prompts on, with its warning, and shows a refusal', async () => {
+    const saved = { hasToken: true, channelId: 'C0123456789', ownerId: 'U0OWNER01', isAnsweringPermissions: false }
+    slackService.status.mockResolvedValue(saved)
+    slackService.setPermissionAnswers.mockResolvedValue({ ok: false, error: 'claude_settings_broken' })
+    const host = await mount()
+    const box = find<HTMLInputElement>(host, 'permissions-input')
+    await vi.waitFor(() => expect(box.disabled).toBe(false))
+    expect(box.checked).toBe(false)
+    expect(find(host, 'permissions-warning').textContent).toContain('let Claude run commands on this Mac')
+
+    box.click()
+    await vi.waitFor(() => expect(find(host, 'error').textContent).toContain('settings.json'))
+    await vi.waitFor(() => expect(find<HTMLInputElement>(host, 'permissions-input').checked).toBe(false))
+
+    slackService.setPermissionAnswers.mockResolvedValue({ ok: true })
+    slackService.status.mockResolvedValue({ ...saved, isAnsweringPermissions: true })
+    find(host, 'permissions-input').click()
+    await vi.waitFor(() => expect(find(host, 'message').textContent).toContain('can be answered in their thread'))
+    expect(slackService.setPermissionAnswers).toHaveBeenLastCalledWith(true)
+    expect(find<HTMLInputElement>(host, 'permissions-input').checked).toBe(true)
+  })
+
+  it('cannot be turned on without a token', async () => {
+    const host = await mount()
+    expect(find<HTMLInputElement>(host, 'permissions-input').disabled).toBe(true)
   })
 
   it('explains a malformed ID and does not test then', async () => {

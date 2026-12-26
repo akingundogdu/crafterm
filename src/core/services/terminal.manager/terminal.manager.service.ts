@@ -6,7 +6,13 @@ import * as pty from 'node-pty'
 import { Channel } from '@services/channels'
 import { env as appEnv, ENV_NAMES } from '@configs/environment-variables'
 import { resolveShell } from '../shell-resolver/shell-resolver.service'
-import { claudeCtxDir, claudeSessionMapDir, claudeWaitingDir, pmTicketDir } from '../paths/paths.service'
+import {
+  claudeCtxDir,
+  claudeSessionMapDir,
+  claudeWaitingDir,
+  permissionSocketPath,
+  pmTicketDir
+} from '../paths/paths.service'
 import { newPromptState, nextPrompt, type PromptState } from './terminal.manager.utils'
 import type { PaneTerminal, TerminalManagerDeps } from './terminal.manager.types'
 
@@ -91,6 +97,9 @@ export function create(
   env[ENV_NAMES.PmTicketDir] = pmTicketDir()
   // Point the statusline bridge at the dir that holds each pane's Claude statusline JSON.
   env[ENV_NAMES.CtxDir] = claudeCtxDir()
+  // Point the permission hook at main's socket, also while answering from Slack is off: it can
+  // be turned on while this shell runs.
+  env[ENV_NAMES.PermissionSocket] = permissionSocketPath()
   // Route zsh through our ZDOTDIR shim so a preexec hook records the last
   // command for this pane (restored as pre-typed text). USER_ZDOTDIR points the
   // shim at the user's real rc dir so their config still loads.

@@ -18,6 +18,12 @@ const CONNECTION: SlackConnection = {
   permissionId: null,
   queuedTs: null,
   toldHolds: ['busy'],
+  permissionRequests: [
+    { id: 'r1', number: 2, ts: '1.2', outcome: 'allowed' },
+    { id: 'r2', number: 3, ts: null, outcome: null }
+  ],
+  permissionCount: 3,
+  handledTs: ['1.3'],
   aliveAt: 1700000000000
 }
 const CONFIG = { channelId: 'C0123456789', ownerId: 'U0OWNER01' }
@@ -31,13 +37,14 @@ beforeEach(() => {
 
 describe('slack state file', () => {
   it('round-trips and leaves no temp file', () => {
-    saveSlackState(path, { config: CONFIG, connections: [CONNECTION] })
-    expect(loadSlackState(path)).toEqual({ config: CONFIG, connections: [CONNECTION] })
+    const state = { config: CONFIG, isAnsweringPermissions: true, connections: [CONNECTION] }
+    saveSlackState(path, state)
+    expect(loadSlackState(path)).toEqual(state)
     expect(readdirSync(join(dir, 'state'))).toEqual(['slack-sessions.json'])
   })
 
   it('starts empty without a file or with a broken one', () => {
-    const empty = { config: { channelId: '', ownerId: '' }, connections: [] }
+    const empty = { config: { channelId: '', ownerId: '' }, isAnsweringPermissions: false, connections: [] }
     expect(loadSlackState(path)).toEqual(empty)
     writeFileSync(join(dir, 'broken.json'), '{')
     expect(loadSlackState(join(dir, 'broken.json'))).toEqual(empty)
@@ -47,7 +54,25 @@ describe('slack state file', () => {
     const file = join(dir, 'odd.json')
     const connections = [{ ...CONNECTION, offset: -1 }, { ...CONNECTION, threadTs: 5 }, null, CONNECTION]
     writeFileSync(file, JSON.stringify({ config: { channelId: '#general', ownerId: 7 }, connections }))
-    expect(loadSlackState(file)).toEqual({ config: { channelId: '', ownerId: '' }, connections: [CONNECTION] })
+    expect(loadSlackState(file)).toMatchObject({ config: { channelId: '', ownerId: '' }, connections: [CONNECTION] })
+  })
+
+  it('takes an unknown outcome of a request for none', () => {
+    const file = join(dir, 'outcome.json')
+    const permissionRequests = [{ id: 'r1', number: 1, ts: '1.2', outcome: 'maybe' }]
+    writeFileSync(file, JSON.stringify({ config: CONFIG, connections: [{ ...CONNECTION, permissionRequests }] }))
+    expect(loadSlackState(file).connections[0].permissionRequests).toEqual([{ ...permissionRequests[0], outcome: null }])
+  })
+
+  it('reads a file from before permission requests, and takes only true for the switch', () => {
+    const file = join(dir, 'old.json')
+    const { permissionRequests: _requests, permissionCount: _count, handledTs: _handled, ...old } = CONNECTION
+    const odd = { ...CONNECTION, permissionRequests: [{ id: 1 }, null], permissionCount: 'x', handledTs: [1] }
+    writeFileSync(file, JSON.stringify({ config: CONFIG, isAnsweringPermissions: 'yes', connections: [old, odd] }))
+    const { isAnsweringPermissions, connections } = loadSlackState(file)
+    expect(isAnsweringPermissions).toBe(false)
+    for (const connection of connections) expect(connection).toMatchObject({ permissionRequests: [], permissionCount: 0, handledTs: [] })
+    expect(connections).toHaveLength(2)
   })
 
   it('knows the shape of a token, a channel and a member', () => {

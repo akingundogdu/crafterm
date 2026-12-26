@@ -1,0 +1,51 @@
+#!/bin/sh
+# Crafterm permission hook. Claude Code runs it when a permission dialog opens, with the
+# request as JSON on stdin. It hands the request to Crafterm over a unix socket and waits; the
+# dialog on the Mac stays usable meanwhile. Crafterm's decision is printed for Claude Code.
+# Anything else prints nothing and exits 0, which leaves the dialog as it is.
+
+# Only in a pane of the Crafterm this copy belongs to: the script is in <state>/bin and the
+# socket in <state>/run. The dev build and the installed app both have a copy in the settings.
+socket=$CRAFTERM_PERMISSION_SOCKET
+[ -n "$CRAFTERM_PANE_ID" ] && [ -S "$socket" ] && [ -x /usr/bin/perl ] || exit 0
+[ "$socket" = "${0%/bin/*}/run/permission.sock" ] || exit 0
+
+# exec: the one process Claude Code stops is the one that waits, so none is left behind. An
+# empty environment keeps the user's Perl settings out.
+exec /usr/bin/env -i /usr/bin/perl -e '
+use strict;
+use Socket;
+my ($path, $pane) = @ARGV;
+my $limit = 1048576;
+my $parent = getppid();
+$SIG{PIPE} = "IGNORE";
+
+my $input = "";
+while (1) {
+  my $count = sysread(STDIN, $input, 65536, length $input);
+  exit 0 if !defined $count || length $input > $limit;
+  last if !$count;
+}
+
+socket(my $server, PF_UNIX, SOCK_STREAM, 0) or exit 0;
+connect($server, pack_sockaddr_un($path)) or exit 0;
+my $request = "$pane " . length($input) . "\n" . $input;
+while (length $request) {
+  my $count = syswrite($server, $request) or exit 0;
+  substr($request, 0, $count, "");
+}
+
+my $answer = "";
+while (1) {
+  my $ready = "";
+  vec($ready, fileno($server), 1) = 1;
+  my $found = select($ready, undef, undef, 2);
+  exit 0 if getppid() != $parent;
+  next if $found < 1;
+  my $count = sysread($server, $answer, 65536, length $answer);
+  exit 0 if !defined $count || length $answer > 65536;
+  last if !$count;
+}
+my $start = qr/\{"hookSpecificOutput":\{"hookEventName":"PermissionRequest","decision":\{"behavior":/;
+print $answer if $answer =~ /\A$start(?:"allow"|"deny","message":"[^\n]*")\}\}\}\n\z/;
+' "$socket" "$CRAFTERM_PANE_ID" 2>/dev/null

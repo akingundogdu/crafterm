@@ -19,6 +19,7 @@ export class FakeSlack {
   readonly calls: Call[] = []
   readonly thread: SlackMessage[] = []
   readonly next = new Map<string, Array<() => Answer>>()
+  seconds = 1700000000 // the part of the message timestamps before the dot
   private seq = 0
 
   fail(method: string, ...answers: Answer[]): void {
@@ -73,6 +74,7 @@ export class FakeSlack {
         user: m.user,
         bot_id: m.botId,
         subtype: m.subtype,
+        files: m.hasFile ? [{ id: 'F1' }] : undefined,
         metadata: m.key ? { event_type: 'crafterm_message', event_payload: { key: m.key } } : undefined
       }))
     }
@@ -86,6 +88,6 @@ export class FakeSlack {
   }
 
   private ts(): string {
-    return `1700000000.${String(++this.seq).padStart(6, '0')}`
+    return `${this.seconds}.${String(++this.seq).padStart(6, '0')}`
   }
 }

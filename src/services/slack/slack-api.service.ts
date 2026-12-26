@@ -62,6 +62,8 @@ function toMessage(value: unknown): SlackMessage | null {
     user: text('user'),
     botId: text('bot_id'),
     subtype: text('subtype'),
+    // Slack does not always give such a message its subtype.
+    hasFile: text('subtype') === 'file_share' || (Array.isArray(value.files) && value.files.length > 0) || undefined,
     key: typeof payload?.key === 'string' ? payload.key : undefined
   }
 }

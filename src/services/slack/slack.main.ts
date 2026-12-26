@@ -6,20 +6,37 @@ import type { EvtChannel, PayloadArgs } from '@services/channels'
 import { BaseService } from '@services/base.service'
 import { findTranscript, readHead, scanWaitingDir } from '@services/claude/claude.utils'
 import { PaneService } from '@services/pane/pane.service'
-import { claudeSessionMapDir, claudeWaitingDir, slackStatePath, stateDir } from '@core/services/paths/paths.service'
+import {
+  claudeSessionMapDir,
+  claudeSettingsPath,
+  claudeWaitingDir,
+  permissionSocketPath,
+  runtimeDir,
+  slackStatePath,
+  stateDir,
+  statuslineBinDir
+} from '@core/services/paths/paths.service'
 import { deleteSecret, getSecret, hasSecret, setSecret } from '@core/services/secrets/secrets.service'
 import { MAIN_ONLY_SECRET_ID } from '@core/services/secrets/secrets.utils'
 import * as terminal from '@core/services/terminal.manager/terminal.manager.service'
 import { SlackApi } from './slack-api.service'
+import { installHook, uninstallHook, writeHookScript, type PermissionHookPaths } from './slack-permission-hook.service'
+import { PermissionSocket } from './slack-permission-socket.service'
 import { isBotToken } from './slack-store.service'
 import { entrypointOf } from './slack-transcript.utils'
 import { SlackService } from './slack.service'
-import type { SlackSettingsResult } from './slack.types'
+import type { SlackSettingsError, SlackSettingsResult } from './slack.types'
 
 const TOKEN_KEY = 'bot-token'
 
 const secretsDir = (): string => join(stateDir(), 'secrets')
 const readToken = (): string | null => getSecret(secretsDir(), MAIN_ONLY_SECRET_ID, TOKEN_KEY) || null
+
+const hookPaths = (): PermissionHookPaths => ({
+  settingsPath: claudeSettingsPath(),
+  binDir: statuslineBinDir(),
+  scriptSource: join(runtimeDir(), 'templates', 'slack-permission-hook.sh.tmpl')
+})
 
 function isInteractive(sessionId: string): boolean | null {
   const path = findTranscript(sessionId)
@@ -49,15 +66,50 @@ export class SlackController extends BaseService {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   })
 
+  private readonly permissions = new PermissionSocket((call) => this.service.permissionAsked(call))
+
   register(): void {
     this.handle(Channel.Slack.Status, () => this.service.status())
     this.handle(Channel.Slack.Configure, (config) => this.service.configure(config))
     this.handle(Channel.Slack.SetToken, ({ token }) => this.setToken(token))
     this.handle(Channel.Slack.RemoveToken, () => this.removeToken())
+    this.handle(Channel.Slack.SetPermissionAnswers, ({ isOn }) => this.setPermissionAnswers(isOn === true))
     this.handle(Channel.Slack.Test, () => this.service.test())
     this.handle(Channel.Slack.Connect, ({ paneStableId, title }) => this.service.connect(paneStableId, title))
     this.handle(Channel.Slack.Disconnect, ({ paneStableId }) => this.service.disconnect(paneStableId))
     this.service.start()
+    if (this.service.status().isAnsweringPermissions) this.resumePermissions()
+  }
+
+  // The switch was left on: open the socket again, and bring the script up to this version.
+  private resumePermissions(): void {
+    try {
+      writeHookScript(hookPaths())
+    } catch {
+      console.warn('[slack] permission hook failed: script_not_written')
+    }
+    void this.permissions.start(permissionSocketPath())
+  }
+
+  private async setPermissionAnswers(isOn: boolean): Promise<SlackSettingsResult> {
+    const error = isOn ? await this.startPermissions() : this.stopPermissions()
+    if (!error) return { ok: true }
+    if (isOn) this.stopPermissions()
+    console.warn(`[slack] permission switch failed: ${error}`)
+    return { ok: false, error }
+  }
+
+  private async startPermissions(): Promise<SlackSettingsError | null> {
+    if (!this.service.status().hasToken) return 'no_token'
+    if (!(await this.permissions.start(permissionSocketPath()))) return 'permission_socket'
+    return installHook(hookPaths()) ?? (this.service.setPermissionAnswers(true) ? null : 'not_stored')
+  }
+
+  // Off at once, whatever becomes of the entry in Claude's settings.
+  private stopPermissions(): SlackSettingsError | null {
+    this.service.setPermissionAnswers(false)
+    this.permissions.stop()
+    return uninstallHook(hookPaths())
   }
 
   private setToken(value: string): SlackSettingsResult {
@@ -75,7 +127,7 @@ export class SlackController extends BaseService {
     )
     if (!ok) return { ok: false, error: 'not_stored' }
     this.service.tokenChanged()
-    return { ok: true }
+    return this.setPermissionAnswers(false)
   }
 
   private sessionOf(paneStableId: string): { id: string; at: number } | null {
@@ -97,5 +149,6 @@ export class SlackController extends BaseService {
 
   dispose(): void {
     this.service.dispose()
+    this.permissions.stop()
   }
 }

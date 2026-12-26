@@ -48,12 +48,16 @@ export const pmTicketDir = (): string => join(stateDir(), 'pm-ticket')
 // Slack settings (without the token) and the connected sessions; owned by main.
 export const slackStatePath = (): string => join(stateDir(), 'slack-sessions.json')
 
+// Where the permission hook in ~/.claude/settings.json reaches main. The hook script expects
+// this place relative to its own.
+export const permissionSocketPath = (): string => join(stateDir(), 'run', 'permission.sock')
+
 // Latest Claude statusline JSON per pane. The statusline bridge (installed as the
 // statusLine command in ~/.claude/settings.json) writes <stateDir>/claude-ctx/
 // <CRAFTERM_PANE_ID>.json on every refresh; the sidebar reads it for context usage.
 export const claudeCtxDir = (): string => join(stateDir(), 'claude-ctx')
 
-// The statusline bridge script, its saved previous command and backup live here.
+// The statusline bridge script with its saved previous command, and the permission hook script.
 export const statuslineBinDir = (): string => join(stateDir(), 'bin')
 
 // The user's Claude Code settings file, where the statusLine command is configured.
