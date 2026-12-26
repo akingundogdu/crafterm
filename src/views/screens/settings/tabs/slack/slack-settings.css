@@ -23,15 +23,18 @@
   font-size: 12px;
   color: var(--text-mute);
 }
-.slack-settings-permissions {
+.slack-settings-permissions,
+.slack-settings-jobs {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.slack-settings-permissions-input {
+.slack-settings-permissions-input,
+.slack-settings-jobs-input {
   margin: 0;
 }
-.slack-settings-permissions-warning {
+.slack-settings-permissions-warning,
+.slack-settings-jobs-warning {
   color: var(--text-dim);
 }
 .slack-settings-actions {

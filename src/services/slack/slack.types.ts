@@ -42,6 +42,7 @@ export interface SlackStatus extends SlackConfig {
   hasToken: boolean
   isReady: boolean // token, channel and owner are all set
   isAnsweringPermissions: boolean // permission prompts may be answered in the thread
+  isStartingJobs: boolean // jobs from @pianopal start sessions here
   connectedPaneIds: string[] // stable pane ids
   pausedPaneIds: string[] // those of them whose Claude session is not open right now
 }
@@ -82,10 +83,91 @@ export interface SlackConnection {
   aliveAt: number // when the session was last seen running; an old connection expires
 }
 
+export type SlackJobRepo = 'Musicpal-Inc/pianopal' | 'Musicpal-Inc/pianopal-swift'
+
+// A message of the owner that asks for work.
+export interface SlackJobSource {
+  channel: string
+  ts: string
+  threadTs: string | null // when it stands in a thread
+}
+
+// What a job of @pianopal says: where the owner's message is, and in which repository to work.
+export interface SlackJobPointer {
+  id: string
+  source: SlackJobSource
+  confirmTs: string | null // a later message of the owner that sends the task to Crafterm
+  repo: SlackJobRepo
+  expiresAt: number // unix seconds
+}
+
+// A job with what Crafterm itself read in Slack.
+export interface SlackJob extends SlackJobPointer {
+  ownerId: string
+  sourceText: string // as Slack returned it, to see later that it is still the same
+  request: string
+  confirmation: { text: string; request: string } | null
+  title: string
+  branch: string // named by Crafterm
+  merges: boolean // the owner's text asks to merge; otherwise the work stops at the pull request
+  ownerContext: string[] // the owner's other messages in the thread
+  references: string[] // keys of Sentry issues and tickets that the thread names
+  permalink: string | null
+}
+
+export type SlackJobReason =
+  | 'off'
+  | 'expired'
+  | 'malformed'
+  | 'not_owner'
+  | 'source_unreadable'
+  | 'already_used'
+  | 'unknown_repo'
+  | 'busy'
+  | 'worktree_failed'
+  | 'claude_not_started'
+  | 'connect_failed'
+  | 'interrupted'
+
+export type SlackJobStatus =
+  | { state: 'accepted' }
+  | { state: 'started'; merges: boolean }
+  | { state: 'failed'; reason: SlackJobReason }
+export type SlackJobOutcome = Exclude<SlackJobStatus, { state: 'accepted' }>
+
+// What is kept of a job on disk, so that it is never started twice. No text of it.
+export interface SlackJobRecord {
+  id: string
+  ts: string // of the job's message, and so of its thread
+  channelId: string
+  sourceKeys: string[] // channel and timestamp of the owner's messages: one job each
+  paneStableId: string
+  merges: boolean
+  state: 'accepting' | 'starting' | 'running' | 'done'
+  at: number
+  owed: SlackJobOutcome | null // the final status, until the thread has it
+}
+
+// What the window needs to open a job's session.
+export interface SlackJobStart {
+  id: string
+  branch: string
+  title: string
+  paneStableId: string
+  promptFile: string
+}
+
+export interface SlackJobPlace {
+  path: string // the project's checkout
+  base: string // the commit the worktree starts from
+}
+
 export interface SlackSavedState {
   config: SlackConfig
   isAnsweringPermissions: boolean
+  isStartingJobs: boolean
   connections: SlackConnection[]
+  jobs: SlackJobRecord[]
 }
 
 // A thread message as Slack returns it (only the fields the bridge reads).
@@ -97,6 +179,29 @@ export interface SlackMessage {
   subtype?: string
   hasFile?: boolean
   key?: string // the bridge's own message key, from the message metadata
+  status?: { id: string; state: string } // of a job, from the message metadata
+}
+
+// A message that a job points to, or one of its thread.
+export interface SlackSourceMessage extends SlackMessage {
+  threadTs?: string
+  editedTs?: string
+  isByApp: boolean // written by a bot, or by an app in somebody's name
+  texts: string[] // every text in it, attachments and blocks included
+}
+
+// A message of the channel itself, with what matters for a job.
+export interface SlackChannelMessage {
+  ts: string
+  user?: string
+  subtype?: string
+  isRoot: boolean
+  job?: unknown // the payload of a job's metadata, not checked yet
+}
+
+export interface SlackThread {
+  channelId: string
+  ts: string
 }
 
 export interface SlackReply {

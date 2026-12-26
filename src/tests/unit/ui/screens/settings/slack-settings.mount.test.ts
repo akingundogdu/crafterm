@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const slackService = vi.hoisted(() => ({ status: vi.fn(), configure: vi.fn(), setToken: vi.fn(), removeToken: vi.fn(), setPermissionAnswers: vi.fn(), test: vi.fn() }))
+const slackService = vi.hoisted(() => ({ status: vi.fn(), configure: vi.fn(), setToken: vi.fn(), removeToken: vi.fn(), setPermissionAnswers: vi.fn(), setJobStarts: vi.fn(), test: vi.fn() }))
 const promptConfirm = vi.hoisted(() => vi.fn())
 vi.mock('@services', () => ({ slackService }))
 vi.mock('@views/components/dialog/confirm', () => ({ promptConfirm }))
@@ -98,8 +98,32 @@ describe('Slack settings — mount', () => {
     expect(find<HTMLInputElement>(host, 'permissions-input').checked).toBe(true)
   })
 
+  it('turns starting sessions on, with its warning, and shows what is stored', async () => {
+    const saved = { hasToken: true, channelId: 'C0123456789', ownerId: 'U0OWNER01', isStartingJobs: false }
+    slackService.status.mockResolvedValue(saved)
+    const host = await mount()
+    const box = find<HTMLInputElement>(host, 'jobs-input')
+    await vi.waitFor(() => expect(box.disabled).toBe(false))
+    expect(box.checked).toBe(false)
+    expect(find(host, 'jobs-warning').textContent).toContain('Whoever can write as the bot can then start Claude on this Mac')
+    expect(find(host, 'jobs-warning').textContent).toContain('Only turn this on when you trust the server of the bot')
+
+    slackService.setJobStarts.mockResolvedValue({ ok: false, error: 'not_stored' })
+    box.click()
+    await vi.waitFor(() => expect(find(host, 'error').textContent).toContain('could not be saved'))
+    await vi.waitFor(() => expect(find<HTMLInputElement>(host, 'jobs-input').checked).toBe(false))
+
+    slackService.setJobStarts.mockResolvedValue({ ok: true })
+    slackService.status.mockResolvedValue({ ...saved, isStartingJobs: true })
+    find(host, 'jobs-input').click()
+    await vi.waitFor(() => expect(find(host, 'message').textContent).toContain('start a session here'))
+    expect(slackService.setJobStarts).toHaveBeenLastCalledWith(true)
+    expect(find<HTMLInputElement>(host, 'jobs-input').checked).toBe(true)
+  })
+
   it('cannot be turned on without a token', async () => {
     const host = await mount()
+    expect(find<HTMLInputElement>(host, 'jobs-input').disabled).toBe(true)
     expect(find<HTMLInputElement>(host, 'permissions-input').disabled).toBe(true)
   })
 

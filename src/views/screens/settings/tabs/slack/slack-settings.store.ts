@@ -9,6 +9,7 @@ import type { SlackConfig } from '@services/slack/slack.types'
 class SlackSettingsStore extends Store {
   hasToken = false
   isAnsweringPermissions = false
+  isStartingJobs = false
   busy = false
   message = ''
   isError = false
@@ -28,9 +29,10 @@ function show(message: string, isError: boolean): void {
 export async function loadSlackSettings(): Promise<SlackConfig> {
   show('', false)
   try {
-    const { hasToken, channelId, ownerId, isAnsweringPermissions } = await slackService.status()
+    const { hasToken, channelId, ownerId, isAnsweringPermissions, isStartingJobs } = await slackService.status()
     store.hasToken = hasToken
     store.isAnsweringPermissions = isAnsweringPermissions
+    store.isStartingJobs = isStartingJobs
     return { channelId, ownerId }
   } catch {
     show(copy.failed, true)
@@ -75,11 +77,13 @@ export async function removeSlackToken(): Promise<void> {
     if (result.ok) {
       store.hasToken = false
       store.isAnsweringPermissions = false
+      store.isStartingJobs = false
     } else {
       // The token may be gone although Claude's settings could not be changed.
-      const { hasToken, isAnsweringPermissions } = await slackService.status()
+      const { hasToken, isAnsweringPermissions, isStartingJobs } = await slackService.status()
       store.hasToken = hasToken
       store.isAnsweringPermissions = isAnsweringPermissions
+      store.isStartingJobs = isStartingJobs
     }
     show(result.ok ? copy.removed : copy.errors[result.error], !result.ok)
   } catch {
@@ -97,6 +101,22 @@ export async function setPermissionAnswers(isOn: boolean): Promise<void> {
     const result = await slackService.setPermissionAnswers(isOn)
     store.isAnsweringPermissions = (await slackService.status()).isAnsweringPermissions
     if (result.ok) show(isOn ? copy.permissionsOn : copy.permissionsOff, false)
+    else show(copy.errors[result.error], true)
+  } catch {
+    show(copy.failed, true)
+  } finally {
+    store.busy = false
+  }
+}
+
+// Turns starting sessions for jobs from Slack on or off, and shows what main made of it.
+export async function setJobStarts(isOn: boolean): Promise<void> {
+  if (store.busy) return
+  store.busy = true
+  try {
+    const result = await slackService.setJobStarts(isOn)
+    store.isStartingJobs = (await slackService.status()).isStartingJobs
+    if (result.ok) show(isOn ? copy.jobsOn : copy.jobsOff, false)
     else show(copy.errors[result.error], true)
   } catch {
     show(copy.failed, true)

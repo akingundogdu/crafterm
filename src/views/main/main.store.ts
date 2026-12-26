@@ -64,6 +64,7 @@ import { applyTheme } from '../editor/monaco/monaco-setup'
 import { renderContent, updatePaneHighlight } from '../screens/content/content'
 import { onClaudeWaitingChanged, acknowledgeActivePane } from '@views/terminal/waiting-flash'
 import { onPmTicketLinkChanged } from '@views/terminal/pm-ticket-link'
+import { onSlackJobStart } from '@views/terminal/slack-job'
 import { loadSlackStatus, onSlackFailed, onSlackStatusChanged } from '@views/terminal/slack-link'
 import { adoptBoardKey } from '../screens/daily-plan/board-key-adoption'
 import { mirrorPopoutSize } from '@views/terminal/popout-geometry'
@@ -576,6 +577,8 @@ export function wireServiceWatchers(): void {
   // A Claude session was connected to a Slack thread or disconnected, or its thread fails.
   slackService.onChanged(onSlackStatusChanged)
   slackService.onFailed(onSlackFailed)
+  // A job from Slack wants a session of its own.
+  slackService.onJobStart((start) => void onSlackJobStart(start))
   void loadSlackStatus()
   window.addEventListener('focus', acknowledgeActivePane)
 }
