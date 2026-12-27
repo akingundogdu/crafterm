@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto'
 import type { PaneTerminal } from '@core/services/terminal.manager/terminal.manager.types'
 import { isUnsure, SlackError, type SlackApi } from './slack-api.service'
-import { isUnchanged, readJob, sourceKeysOf, type SlackJobReader } from './slack-job-source.service'
+import { isUnchanged, mayStillMerge, readJob, sourceKeysOf, type SlackJobReader } from './slack-job-source.service'
 import { JOB_VALID_S, acceptedText, finalText, jobPrompt, parseJob } from './slack-job.utils'
 import { isNewerTs } from './slack-text.utils'
 import type {
@@ -405,14 +405,33 @@ export class SlackJobs {
       return null
     }
     const isSame = await this.isStillAsked(run).catch(() => false)
+    const isMerging = isSame && (await mayStillMerge(this.host.api, run.job).catch(() => false))
     if (this.host.isQuitting() || this.runs.get(id) !== run || this.stopIfRevoked(run)) return null
     if (this.isExpired(run.job) || !isSame) {
       this.fail(run, isSame ? 'expired' : 'source_unreadable')
       return null
     }
+    if (run.job.merges && !isMerging && !this.forbidMerge(run)) return null
     run.preparedAt = this.host.now()
     this.log(run.record, 'worktree requested')
     return place
+  }
+
+  // The owner took the merge back meanwhile: Claude gets a prompt without it.
+  private forbidMerge(run: Run): boolean {
+    const { record } = run
+    run.job = { ...run.job, merges: false }
+    record.merges = false
+    this.host.persist()
+    this.log(record, 'merge taken back')
+    try {
+      this.deps.removePrompt(record.paneStableId)
+      this.deps.writePrompt(record.paneStableId, jobPrompt(run.job))
+      return true
+    } catch {
+      this.fail(run, 'claude_not_started')
+      return false
+    }
   }
 
   // The owner may have deleted or changed the message since then.

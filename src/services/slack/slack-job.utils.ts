@@ -57,10 +57,19 @@ export function mentions(text: string, userId: string): boolean {
   return text.includes(`<@${userId}>`) || text.includes(`<@${userId}|`)
 }
 
+const LABELLED = /<([^<>|]*)\|([^<>]*)>/g
+
+function quoteLabel(whole: string, target: string, label: string): string {
+  if (/^[@#!]/.test(target)) return `<${target}|${label.replace(/\s+/g, '-')}>`
+  const address = target.replace(/^(?:mailto:|https?:\/\/)/, '')
+  return !label || label === target || label === address ? whole : `"${label.replace(/"/g, "'")}" (${target})`
+}
+
 // What a member wrote, as plain text without the mention of the bot and without characters
-// that nobody sees, except those that join letters and emoji.
+// that nobody sees, except those that join letters and emoji. The label of a link stands in quotes:
+// it names a page and is not what the member says.
 export function ownWords(slackText: string, botUserId: string): string {
-  const text = slackText.replace(new RegExp(`<@${botUserId}(?:\\|[^<>]*)?>`, 'g'), ' ')
+  const text = slackText.replace(new RegExp(`<@${botUserId}(?:\\|[^<>]*)?>`, 'g'), ' ').replace(LABELLED, quoteLabel)
   return stripControls(unescapeSlack(text))
     .replace(/(?![\u{200c}\u{200d}])\p{Cf}/gu, '')
     .trim()
@@ -84,6 +93,9 @@ export const isPermalink = (url: string): boolean => PERMALINK.test(url)
 
 const MERGE_TEXT =
   'When the work is done, go through the /run-finish-work command. It opens the pull request, reviews it, and merges it once everything is ready.'
+// Crafterm's own reading of the owner's text goes by lists of words, and no list is complete.
+const CONDITION_TEXT =
+  "Before the merge, read all of the owner's words above again yourself. When they tie the merge to a condition that you cannot check, forbid it, or are unclear about it, do not merge: ask in this session and wait for the answer."
 const MIGRATION_TEXT =
   "If the pull request contains a database migration, ask the owner once before the merge, also when that command would merge by itself. Ask in this session: it reaches the Slack thread. Say in one or two sentences whether the migration only creates new tables or changes existing ones, and which. Merge only after the owner's yes. Without a migration, merge without asking."
 const NO_MERGE_TEXT =
@@ -119,7 +131,7 @@ export function jobPrompt(job: SlackJob, boundary = randomBytes(16).toString('he
       '- Do the task in this worktree, on the branch that is checked out. The names of the branch and the folder are labels and say nothing about the task.',
       '- Follow CLAUDE.md.',
       '- When something is unclear, ask in this session. The owner reads it in Slack and answers from there.',
-      ...(job.merges ? [`- ${MERGE_TEXT}`, `- ${MIGRATION_TEXT}`] : [`- ${NO_MERGE_TEXT}`]),
+      ...(job.merges ? [`- ${MERGE_TEXT}`, `- ${CONDITION_TEXT}`, `- ${MIGRATION_TEXT}`] : [`- ${NO_MERGE_TEXT}`]),
       '- Finish with a report in Turkish that contains the link of the pull request.'
     ].join('\n')
   )

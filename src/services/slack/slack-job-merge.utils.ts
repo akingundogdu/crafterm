@@ -11,11 +11,15 @@ const DOUBTS = new Set(
     // negations that tell what not to do
     'dont don t nor none neither without shouldnt mustnt me ma etme yapma birakma hayir asla sakin ' +
     'istemiyorum istemem gerekmez gerekmiyor olmaz haric ' +
-    // conditions, waiting and second thoughts
-    'if unless until wait hold before instead skip avoid later tomorrow maybe perhaps or eger sayet ise bekle beklesin ' +
+    'allowed frozen ' +
+    // conditions, times, waiting and second thoughts
+    'if when whenever after only soon provided providing assuming sadece yalniz yalnizca ' +
+    'tonight week monday tuesday wednesday thursday friday saturday sunday ' +
+    'aksam sabah hafta haftaya pazartesi sali carsamba persembe cuma cumartesi pazar ' +
+    'unless until wait hold before instead skip avoid later tomorrow maybe perhaps or eger sayet ise bekle beklesin ' +
     'once yarin belki veya yoksa mi mu misin musun miyiz cancel iptal vazgectim scratch draft taslak ' +
     // somebody else's words or work
-    'said says told wrote dedi diyor demis yazdi diye other another diger baska onceki ' +
+    'say said says told wrote asks asked answered dedi diyor demis yazdi yazmis yaziyor soyledi soyluyor diye other another diger baska onceki ' +
     // the owner wants to look or be asked first
     'i im ill ive my ben benim check ask tell look see sor sorun bak'
   ).split(' ')
@@ -29,10 +33,19 @@ const TURKISH_DESCRIBES = /m(?:[ae](?:z|di\p{L}{0,3}|mis\p{L}{0,3})|[iu]yor\p{L}
 // They do not when they forbid ("do not", "no tricks")...
 const FORBIDS = /^ ?(?:not|no|never)(?: |$)|(?:^| )(?:do|must|should|shall|may|to) (?:not|never)(?: |$)/
 // ...or are about merging, or about work that is not ready for it.
+const SHIPPING = /^(?:ship|merg|releas|deploy|publish|yayin|canliya|pull$)/
 const ABOUT_MERGING =
   /^(?:ship|merg|releas|deploy|publish|yayin|canli|pull|hazir|bitme|tamamlan)|^(?:live|main|prod(?:a|da|uction)?|pr|ready|done|finished)$/
-// "gecerse".
-const TURKISH_CONDITION = /(?:[rz]s|ys)[ae]$/
+// "gecerse", "gecince", "gectiginde", and "demodan sonra".
+const TURKISH_CONDITION = /(?:(?:[rz]s|ys)[ae]|[iu]nc[ae]|[dt][iu]g[iu]\p{L}*d[ae])$/u
+const TURKISH_AFTER = /\p{L}[dt][ae]n sonra(?!\p{L})/u
+const FORBIDDEN = /(?<!\p{L})(?:yasak|forbid|prohibit|izin (?:yok|verm|alm|cikm))/u
+// "Ali: ..." and "the bot answered: ..." pass on what somebody else wrote.
+const PASSED_ON = /(?<!^crafterm\p{L}{0,4}):(?=\s|$)/u
+// "explain how to fix it and ship it" asks for something else than fixing and shipping.
+const WITHIN = /(?<!\p{L})to (?:\p{L}+ ){1,4}(?:and|then) (?:ship|merge)/u
+// The request is for the work of this job, not for a branch that exists already.
+const BRANCH = /(?<!\p{L})branch|(?:^|\s)(?:feat|feature|fix|bugfix|hotfix|chore|refactor|docs|test|release|origin)\/[\p{L}\p{N}]/u
 const ENGLISH_ALL_THE_SAME = new Set(['course', 'reverse'])
 // "dokunma" at the end of a clause; before another word it is a noun, as in "odeme hatasi".
 const TURKISH_DONT = /\p{L}{2}m[ae](?=\s*(?:[,.;!\n]|$)|\s+(?:ama|ve|fakat|sadece)\s)/u
@@ -47,8 +60,9 @@ const NUMBERED = /#\d|\/pull\/\d/
 const READY = "when (?:it is |its )?(?:ready|done|finished)|hazir (?:olunca|oldugunda)|bitince|bitirince"
 const TASK = 'duzelt|coz|hallet|yap|fix it|do it'
 const POLITE = 'lutfen|please|thanks|thank you|tesekkurler|tesekkur ederim'
+// "bitince" is about the task only when nothing before it says what has to end.
 const REQUEST = new RegExp(
-  `(?:^\\s*|[.!;]\\s+|(?:^|[\\s,])(?:ve|and|then|sonra|crafterm\\p{L}{0,4}|${TASK}|${READY}),? )` +
+  `(?:^\\s*|[.!;]\\s+|(?:^|[\\s,])(?:ve|and|then|sonra|crafterm\\p{L}{0,4}|${TASK}),? |(?:^|[.!;,]\\s*|\\s(?:ve|and|then|sonra|${TASK}) )(?:${READY}),? )` +
     `(?:(?:please|lutfen|then|sonra) )*(?:(?:ship|merge) (?:it|this|et|edin)|(?:ship|merge)le)(?: (?:${READY}))?(?:,? (?:${POLITE}))?(?:\\.|!+)?\\s*$`,
   'u'
 )
@@ -89,14 +103,37 @@ function isDoubtful(text: string): boolean {
     isAddressed ||
     words.some(isDoubt) ||
     TURKISH_DONT.test(text) ||
+    [TURKISH_AFTER, FORBIDDEN, PASSED_ON, WITHIN, BRANCH].some((pattern) => pattern.test(text)) ||
     isNegated(text) ||
     PULL_REQUEST.test(text.replace(OPENING, ' '))
   )
 }
 
+// "The merged row" is a thing; any other word for a merge beside the request is a second opinion.
+const MERGED_THING = /(?<!\p{L})(?:the|a) (?:merged|shipped) \p{L}+/gu
+const MERGE_WORDS = /(?<!\p{L})(?:ship|merg)/gu
+
 export function asksToMerge(text: string): boolean {
   const own = said(text)
-  return REQUEST.test(own) && !NUMBERED.test(text) && !isDoubtful(own)
+  if (!REQUEST.test(own) || NUMBERED.test(text)) return false
+  if ((own.replace(MERGED_THING, ' ').match(MERGE_WORDS) ?? []).length !== 1) return false
+  // The only time a request may name is the end of the work itself.
+  return !isDoubtful(own.replace(REQUEST, (request) => request.replace(new RegExp(READY), ' ')))
+}
+
+const STOPS = new Set(
+  (
+    'stop wait hold pause cancel abort revert undo scratch later first before until unless dont no nope never look check see ask show ' +
+    'dur durun durdur bekle beklesin birak birakma iptal vazgec vazgectim once hayir yapma etme sakin asla olmaz istemiyorum goster bak sor'
+  ).split(' ')
+)
+
+// Whether a later message of the owner speaks about a merge or a pull request at all, or wants to
+// wait, stop or look first. Then the earlier request to merge no longer stands. Quotes count too.
+export function takesMergeBack(text: string): boolean {
+  const own = plain(text).replace(/(\p{L})'(?=\p{L})/gu, '$1')
+  const words = own.match(/[\p{L}\p{N}]+/gu) ?? []
+  return PULL_REQUEST.test(own) || words.some((word) => STOPS.has(word) || LOOKS_FIRST.test(word) || SHIPPING.test(word))
 }
 
 // The owner may have sent the task to Crafterm with a second message. What that one says about a

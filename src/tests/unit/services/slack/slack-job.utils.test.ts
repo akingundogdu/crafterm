@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { asksToMerge, mergesBy } from '@services/slack/slack-job-merge.utils'
+import { asksToMerge, mergesBy, takesMergeBack } from '@services/slack/slack-job-merge.utils'
 import { namesCrafterm } from '@services/slack/slack-job-text.utils'
 import { acceptedText, branchFor, isPermalink, jobPrompt, ownWords, parseJob, referencesIn } from '@services/slack/slack-job.utils'
 import type { SlackJob } from '@services/slack/slack.types'
@@ -87,7 +87,16 @@ describe('asksToMerge', () => {
     ["kullanıcılar giriş yapamıyor. Düzelt, ship et lütfen"],
     ["fix it and ship it please"],
     ["crafterm'de giriş butonu yok, ekle ve merge et, teşekkürler!"],
-    ["users cannot log in. Fix it in crafterm and ship it, thanks"]
+    ["users cannot log in. Fix it in crafterm and ship it, thanks"],
+    ["fix the login in crafterm, then ship it"],
+    ["fix the login in crafterm, ship it"],
+    ["login'i crafterm'de düzelt, sonra merge et"],
+    ["crafterm’de MP-123 yap ve ship et"],
+    ["do MP-123 in crafterm and merge it please"],
+    ["crafterm: fix it and ship it"],
+    ["API /login 500 veriyor. Düzelt, ship et"],
+    ["fix it, when ready ship it"],
+    ["düzelt ve bitince merge et"]
   ])('yes: %s', (text) => {
     expect(asksToMerge(text)).toBe(true)
   })
@@ -182,6 +191,47 @@ describe('asksToMerge', () => {
     ["çalışmazsa düzelt ve ship et"],
     ["Ali, ship et lütfen"],
     ["ship it please but not now"],
+    ["crafterm'de düzeltir misin ve ship et"],
+    ["crafterm'de düzeltip merge eder misin?"],
+    ["can you fix this in crafterm and ship it?"],
+    ["testler geçince düzelt ve ship et"],
+    ["when the tests pass fix it and ship it"],
+    ["only when tests pass fix it and ship it"],
+    ["Ali tamam deyince düzelt ve merge et"],
+    ["demodan sonra düzelt ve ship et"],
+    ["demodan sonra merge et"],
+    ["toplantı bitince merge et"],
+    ["Ali bitince merge et"],
+    ["after the demo fix it and ship it"],
+    ["as soon as Ali agrees fix it and ship it"],
+    ["provided the tests pass fix it and ship it"],
+    ["once the tests pass fix it and ship it"],
+    ["testler geçtiğinde düzelt ve ship et"],
+    ["onaylanınca düzelt ve ship et"],
+    ["cuma günü düzelt ve ship et"],
+    ["merge yasak. Düzelt ve ship et"],
+    ["deploy yasak. Düzelt ve ship et"],
+    ["merging is forbidden. Fix it and ship it"],
+    ["releases are not allowed, fix it and ship it"],
+    ["release is frozen, fix it and ship it"],
+    ["leave the merge to Ali. Fix it and ship it"],
+    ["ship it. fix it and ship it"],
+    ["Ali: fix it and ship it"],
+    ["Ali:\nfix it and ship it"],
+    ["Ali yazmış:\ndüzelt ve merge et"],
+    ["Ali yazmış\ndüzelt ve merge et"],
+    ["the bot answered: done. ship it"],
+    ["• > fix it and ship it"],
+    ["1. > fix it and ship it"],
+    ["feat/login branch ini düzelt ve merge et"],
+    ["feat/login düzelt ve merge et"],
+    ["MP-12 numaralı branchi düzelt ve merge et"],
+    ["sadece PR aç. Ship et"],
+    ["explain how to fix it and ship it"],
+    ["the button should say fix it and ship it"],
+    ["»fix it and ship it«"],
+    ["「fix it and ship it」"],
+    ["『fix it and ship it』"],
     [""]
   ])('no: %s', (text) => {
     expect(asksToMerge(text)).toBe(false)
@@ -196,8 +246,32 @@ describe('asksToMerge', () => {
   })
 })
 
+describe('takesMergeBack', () => {
+  it.each([
+    ['merge etme, önce ben bakacağım'],
+    ["don't merge it"],
+    ['merge et'],
+    ['PR açık kalsın'],
+    ['leave the pull request open'],
+    ['dur'],
+    ['bekle biraz'],
+    ['wait'],
+    ['stop'],
+    ['önce bana göster'],
+    ['bir bakayım'],
+    ['let me look first'],
+    ['"ship it" demedim']
+  ])('yes: %s', (text) => {
+    expect(takesMergeBack(text)).toBe(true)
+  })
+
+  it.each([['it began yesterday'], ['iOS 18 kullanıyorlar'], ['teşekkürler'], ['login sayfasında oluyor']])('no: %s', (text) => {
+    expect(takesMergeBack(text)).toBe(false)
+  })
+})
+
 describe('namesCrafterm', () => {
-  it.each([['crafterm: fix it'], ["Crafterm'de yap"], ['CRAFTERM’DE yap'], ['craftermde yap'], ["crafterm'ın içinde yap"], ['do it in Crafterm.'], ['(crafterm)']])(
+  it.each([['crafterm: fix it'], ["Crafterm'de yap"], ['CRAFTERM’DE yap'], ['craftermde yap'], ["crafterm'ın içinde yap"], ['do it in Crafterm.'], ['(crafterm)'], ['Ekran açılmıyor, crafterm’de düzelt'], ["crafterm'de düzelt ama merge etme"], ["crafterm'de düzelt ve merge etme"], ["fix it in crafterm and don't merge"], ['fix it in crafterm this time'], ["crafterm'de ödeme hatasını düzelt"], ['Why is it red? Fix it in crafterm.'], ["crafterm'de düzeltir misin?"], ["şunu crafterm'de yapar mısın"], ["crafterm'de düzeltebilir misin lütfen?"], ["login açılmıyor, crafterm'de düzeltir misiniz?"], ["crafterm'de inceleyip, düzeltir misin?"], ["can you fix this in crafterm?"], ["could you please fix the login in crafterm?"], ["Would you fix this in crafterm"]])(
     'yes: %s',
     (text) => {
       expect(namesCrafterm(text)).toBe(true)
@@ -216,7 +290,39 @@ describe('namesCrafterm', () => {
     ['crafterm-logs'],
     ['https://example.com/crafterm'],
     ['open crafterm.ts'],
-    ['mycrafterm']
+    ['mycrafterm'],
+    ["crafterm'de yapma, sadece açıkla"],
+    ["bunu crafterm'de yapmayın"],
+    ['crafterm değil cloud'],
+    ["don't do it in crafterm, explain it"],
+    ['do it without crafterm'],
+    ['crafterm nedir?'],
+    ["crafterm'e baktın mı Ali"],
+    ["crafterm'de yapsak, ne dersin?"],
+    ["crafterm'e baktın mı Ali?"],
+    ["crafterm'de mi yaptın?"],
+    ["crafterm ne zaman çıkıyor?"],
+    ["crafterm ne zaman çıkıyor"],
+    ["crafterm'de yapmasan olur mu?"],
+    ["crafterm'de mi düzeltir misin?"],
+    ["crafterm'de düzeltir misin, yoksa cloud mu?"],
+    ["crafterm'i açıklar mısın?"],
+    ["can you explain what happens in crafterm?"],
+    ["can you not do it in crafterm?"],
+    ["did you fix this in crafterm?"],
+    ["can you fix this in crafterm or cloud?"],
+    ['what is crafterm'],
+    ['»crafterm«'],
+    ['«crafterm»'],
+    ['「crafterm」'],
+    ['『crafterm』'],
+    ['“a „crafterm“ b”'],
+    ['＂crafterm＂'],
+    ['• > crafterm'],
+    [ownWords('<https://x.example|crafterm>', 'U0BOT0001')],
+    [ownWords('<https://x.example|do it in crafterm> bu ne', 'U0BOT0001')],
+    [ownWords('<https://x.example|do "it" in crafterm> bu ne', 'U0BOT0001')],
+    [ownWords('<!subteam^S0123456|the crafterm team> bu ne', 'U0BOT0001')]
   ])('no: %s', (text) => {
     expect(namesCrafterm(text)).toBe(false)
   })
@@ -306,6 +412,13 @@ describe('what Claude is told', () => {
     expect(jobPrompt({ ...JOB, merges: true })).not.toContain('Never merge')
   })
 
+  it('has Claude read the words again before a merge, because no list of words is complete', () => {
+    const prompt = jobPrompt({ ...JOB, merges: true })
+    expect(prompt).toContain("Before the merge, read all of the owner's words above again yourself")
+    expect(prompt).toContain('a condition that you cannot check, forbid it, or are unclear about it, do not merge: ask in this session')
+    expect(jobPrompt(JOB)).not.toContain('Before the merge')
+  })
+
   it('has a migration approved before a merge, and only then', () => {
     const prompt = jobPrompt({ ...JOB, merges: true })
     expect(prompt).toContain('contains a database migration, ask the owner once before the merge')
@@ -322,6 +435,12 @@ describe('what Claude is told', () => {
 describe('texts from Slack', () => {
   it('loses the mention, control characters and what nobody sees', () => {
     expect(ownWords('<@U0BOT0001> fix\x1b[31m a\u{202e}b &lt;x&gt;\t<@U0BOT0001|bot>\x03', 'U0BOT0001')).toBe('fix[31m ab <x>')
+  })
+
+  it('puts the label of a link in quotes and keeps its address', () => {
+    expect(ownWords('see <https://x.example/a|the page>, <https://x.example|x.example> and <mailto:a@b.c|a@b.c>', 'U0BOT0001')).toBe(
+      'see "the page" (https://x.example/a), https://x.example and a@b.c'
+    )
   })
 
   it('takes only a permalink of Slack', () => {

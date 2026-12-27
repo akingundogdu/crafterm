@@ -185,9 +185,9 @@ export class SlackApi {
     return raw.flatMap((m) => toSourceMessage(m) ?? []).find((m) => m.ts === ts) ?? null
   }
 
-  // A whole thread up to `latest`, oldest first.
-  async thread(channel: string, threadTs: string, latest: string): Promise<SlackSourceMessage[]> {
-    const raw = await this.messages('conversations.replies', { channel, ts: threadTs, latest, limit: String(SEARCH_PAGE_SIZE) })
+  // A whole thread as it is now, oldest first.
+  async thread(channel: string, threadTs: string): Promise<SlackSourceMessage[]> {
+    const raw = await this.messages('conversations.replies', { channel, ts: threadTs, limit: String(SEARCH_PAGE_SIZE) })
     return raw.flatMap((m) => toSourceMessage(m) ?? [])
   }
 

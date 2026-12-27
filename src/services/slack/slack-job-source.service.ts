@@ -1,5 +1,5 @@
 import { SlackError, type SlackApi } from './slack-api.service'
-import { mergesBy } from './slack-job-merge.utils'
+import { mergesBy, takesMergeBack } from './slack-job-merge.utils'
 import { namesCrafterm } from './slack-job-text.utils'
 import { branchFor, isPermalink, mentions, ownWords, referencesIn } from './slack-job.utils'
 import { isNewerTs, oneLine } from './slack-text.utils'
@@ -75,21 +75,22 @@ export async function readJob(api: SlackApi, pointer: SlackJobPointer, reader: S
   const message = await readOwn(api, pointer.source, reader)
   if (typeof message === 'string') return message
   // A direct conversation the bot can read is one with the bot.
-  const isForBot = channel.startsWith('D') || mentions(message.text, botUserId)
+  const isForBot = ({ text }: SlackSourceMessage): boolean => channel.startsWith('D') || mentions(text, botUserId)
   const request = ownWords(message.text, botUserId)
-  if (!isForBot || !request) return 'malformed'
+  if (!isForBot(message) || !request) return 'malformed'
 
   const confirmAt = confirmSource(pointer)
+  // Without the word, every question to the bot could be turned into work on this Mac. A second
+  // message is for that case only: the bot must not choose one freely.
+  if (namesCrafterm(request) === (confirmAt !== null)) return 'malformed'
   if (confirmAt && !isNewerTs(confirmAt.ts, ts)) return 'malformed'
   const confirm = confirmAt && (await readOwn(api, confirmAt, reader))
   if (typeof confirm === 'string') return confirm
   const confirmation = confirm && { text: confirm.text, request: ownWords(confirm.text, botUserId) }
-  // Without the word, every question to the bot could be turned into work on this Mac.
-  if (![request, confirmation?.request ?? ''].some(namesCrafterm)) return 'malformed'
+  if (confirm && !(isForBot(confirm) && namesCrafterm(confirmation?.request ?? ''))) return 'malformed'
 
-  const threadTs = pointer.source.threadTs ?? confirmAt?.threadTs
-  const thread = threadTs ? ((await readable(api.thread(channel, threadTs, jobTs))) ?? []) : []
-  const others = thread.filter((m) => m.ts !== ts && m.ts !== confirmAt?.ts && isNewerTs(jobTs, m.ts))
+  const thread = await readable(api.thread(channel, threadOf(pointer)))
+  const others = (thread ?? []).filter((m) => m.ts !== ts && m.ts !== confirmAt?.ts && isNewerTs(jobTs, m.ts))
   const permalink = await readable(api.permalink(channel, ts))
   return {
     ...pointer,
@@ -99,11 +100,27 @@ export async function readJob(api: SlackApi, pointer: SlackJobPointer, reader: S
     confirmation,
     title: oneLine(request, TITLE_MAX),
     branch: branchFor(request),
-    merges: mergesBy(request, confirmation && confirmation.request),
+    merges: mergesBy(request, confirmation && confirmation.request) && !isTakenBack(thread, pointer, ownerId),
     ownerContext: newest(others.filter((m) => isWrittenBy(m, ownerId)).map((m) => ownWords(m.text, botUserId))),
     references: referencesIn(others.flatMap((m) => m.texts)),
     permalink: permalink && isPermalink(permalink) ? permalink : null
   }
+}
+
+// The thread of the source, which may be its first message.
+const threadOf = ({ source }: SlackJobPointer): string => source.threadTs ?? source.ts
+
+// Whether the owner wrote something after the request that speaks against a merge. A thread that
+// cannot be read may hold such a message.
+function isTakenBack(thread: SlackSourceMessage[] | null, { source, confirmTs }: SlackJobPointer, ownerId: string): boolean {
+  if (!thread) return true
+  const isLater = (m: SlackSourceMessage): boolean => m.user === ownerId && m.ts !== confirmTs && isNewerTs(m.ts, source.ts)
+  return thread.some((m) => isLater(m) && takesMergeBack(m.text))
+}
+
+// Whether the job may still merge by what the thread says now.
+export async function mayStillMerge(api: SlackApi, job: SlackJob): Promise<boolean> {
+  return job.merges && !isTakenBack(await readable(api.thread(job.source.channel, threadOf(job))), job, job.ownerId)
 }
 
 // Whether the owner's messages still stand there as they were read. Deleting or editing one is

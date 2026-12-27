@@ -438,12 +438,12 @@ describe('what the owner has to say themselves', () => {
 
   const unnamed = `<@${BOT}> fix the login`
   // A second message in the thread of the first one.
-  const answer = (source: RawMessage, text = "crafterm'de yap", over: Partial<RawMessage> = {}): RawMessage =>
+  const answer = (source: RawMessage, text = `<@${BOT}> crafterm'de yap`, over: Partial<RawMessage> = {}): RawMessage =>
     world.ask(text, { thread_ts: source.thread_ts ?? source.ts, ...over })
 
   it('takes a later message of the thread that names Crafterm, and gives both to Claude', async () => {
     const source = world.ask(unnamed)
-    const ts = world.job(source, { confirm_ts: answer(source, "crafterm'de yap ve merge et").ts })
+    const ts = world.job(source, { confirm_ts: answer(source, `<@${BOT}> crafterm'de yap ve merge et`).ts })
     await world.rounds()
     expect(world.statuses(ts)).toEqual([{ state: 'accepted' }])
     expect(world.allPrompts[0]).toMatch(/fix the login[^]*crafterm'de yap ve merge et[^]*run-finish-work/)
@@ -457,8 +457,11 @@ describe('what the owner has to say themselves', () => {
     ['of the bot', 'crafterm', { user: BOT, bot_id: 'B1' }, 'not_owner'],
     ['with a subtype', 'crafterm', { subtype: 'thread_broadcast' }, 'not_owner'],
     ['that was edited', 'crafterm', { edited: { user: OWNER, ts: '1800000000.000000' } }, 'source_unreadable'],
-    ['without the word', 'evet', {}, 'malformed'],
-    ['that quotes the word', '&gt; crafterm or cloud?\ncloud', {}, 'malformed'],
+    ['without the word', `<@${BOT}> evet`, {}, 'malformed'],
+    ['that is not for the bot', "crafterm'de yap", {}, 'malformed'],
+    ['that speaks to somebody else', `<@${OTHER}> crafterm'de merge et`, {}, 'malformed'],
+    ['that asks about it', `<@${BOT}> crafterm'e baktın mı?`, {}, 'malformed'],
+    ['that quotes the word', `&gt; crafterm or cloud?\n<@${BOT}> cloud`, {}, 'malformed'],
     ['in another thread', 'crafterm', { thread_ts: '1690000000.000001' }, 'source_unreadable']
   ])('takes no confirmation %s', async (_name, text, over, reason) => {
     const source = world.ask(unnamed)
@@ -466,6 +469,70 @@ describe('what the owner has to say themselves', () => {
     await world.rounds(2)
     expect(world.statuses(ts)).toEqual([failed(reason)])
     expect(isNothingStarted()).toBe(true)
+  })
+
+  it('takes no second message when the first one names Crafterm itself', async () => {
+    const source = world.ask()
+    const ts = world.job(source, { confirm_ts: answer(source, `<@${BOT}> crafterm'de merge et`).ts })
+    await world.rounds(2)
+    expect(world.statuses(ts)).toEqual([failed('malformed')])
+    expect(isNothingStarted()).toBe(true)
+  })
+
+  it('needs no mention in a direct conversation', async () => {
+    const source = world.ask('fix the login', { channel: 'D0DIRECT01' })
+    const confirm = answer(source, "crafterm'de yap", { channel: 'D0DIRECT01' })
+    const ts = world.job(source, { confirm_ts: confirm.ts })
+    await world.rounds()
+    expect(world.statuses(ts)).toEqual([{ state: 'accepted' }])
+  })
+
+  const merging = `<@${BOT}> fix the login in crafterm and ship it`
+
+  it.each([['merge etme, önce ben bakacağım'], ['PR açık kalsın'], ['dur']])('does not merge after a later message: %s', async (text) => {
+    const source = world.ask(merging)
+    answer(source, text)
+    const ts = world.job(source)
+    await world.rounds()
+    await world.open()
+    await world.rounds()
+    expect(world.statuses(ts).at(-1)).toEqual({ state: 'started', merges: false })
+    expect(world.allPrompts.at(-1)).toContain('Never merge it')
+  })
+
+  it('goes by what the owner wrote last, not by others or by earlier messages', async () => {
+    const root = world.ask('do not merge yet')
+    const source = world.ask(merging, { thread_ts: root.ts })
+    answer(source, 'it began yesterday')
+    answer(source, 'do not merge', { user: OTHER })
+    const ts = world.job(source)
+    await world.rounds()
+    await world.open()
+    await world.rounds()
+    expect(world.statuses(ts).at(-1)).toEqual({ state: 'started', merges: true })
+  })
+
+  it('reads the thread again right before the start, and gives Claude a prompt without the merge', async () => {
+    const source = world.ask(merging)
+    const ts = world.job(source)
+    await world.rounds()
+    const { paneStableId } = world.starts[0]
+    expect(world.prompts.get(paneStableId)).toContain('/run-finish-work')
+    world.onPlace = () => void answer(source, 'bekle, merge etme')
+    expect(await world.open()).toEqual(PLACE)
+    expect(world.prompts.get(paneStableId)).toContain('Never merge it')
+    expect(world.prompts.get(paneStableId)).not.toContain('/run-finish-work')
+    await world.rounds()
+    expect(world.statuses(ts).at(-1)).toEqual({ state: 'started', merges: false })
+  })
+
+  it('does not merge when the thread cannot be read again', async () => {
+    const ts = world.job(world.ask(merging))
+    await world.rounds()
+    vi.spyOn(SlackApi.prototype, 'thread').mockRejectedValue(new SlackError('network'))
+    expect(await world.open()).toEqual(PLACE)
+    await world.rounds()
+    expect(world.statuses(ts).at(-1)).toEqual({ state: 'started', merges: false })
   })
 
   it('takes no confirmation from before the message, and none twice', async () => {
@@ -544,7 +611,7 @@ describe('a job that is held back', () => {
 
   it.each(changes)('is not started when the confirming message was %s meanwhile', async (_name, how) => {
     const source = world.ask(`<@${BOT}> fix the login`)
-    const confirm = world.ask('crafterm', { thread_ts: source.ts })
+    const confirm = world.ask(`<@${BOT}> crafterm`, { thread_ts: source.ts })
     const ts = world.job(source, { confirm_ts: confirm.ts })
     await world.rounds()
     world.onPlace = () => change(confirm.ts, how)
