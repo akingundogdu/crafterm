@@ -34,7 +34,12 @@ describe('statusIn', () => {
     ['urgent durumuna al', 'urgent'],
     ['status: not started', 'waits'],
     ['login çalışmıyor, düzelt, durumu Urgent olsun', 'urgent'],
-    ["crafterm'de durumu Urgent olarak açar mısın?", 'urgent']
+    ["crafterm'de durumu Urgent olarak açar mısın?", 'urgent'],
+    ['Review durumunda başlat', 'review'],
+    ['Review durumunda açılsın', 'review'],
+    ['start a new session with status Testing', 'test'],
+    ['set the status Review', 'review'],
+    ['  fix it.\n\n\n   status:   Testing\n\n', 'test']
   ])('reads %s', (text, id) => expect(idOf(text)).toBe(id))
 
   it.each([
@@ -50,7 +55,14 @@ describe('statusIn', () => {
     '> status: Testing\nfix this',
     'the page says "status: Testing", fix it',
     '`status: done` is logged twice',
-    'http-status: done'
+    'http-status: done',
+    'ödeme durumu review olarak güncellensin',
+    'Review durumunda açılan modalı düzelt',
+    'Review durumunda yapılacaklar listesi',
+    'set status review and open the modal',
+    'add a filter for orders in status Review',
+    'orders in status Review, add a filter',
+    'kullanıcı durumu Urgent olsun diye bir seçenek ekle'
   ])('takes no status from %s', (text) => expect(idOf(text)).toBe('none'))
 
   it('takes the longest title', () => {
@@ -66,6 +78,36 @@ describe('statusIn', () => {
     'review durumunda açma',
     'durumu Urgent olsun mu?'
   ])('is unsure about %s', (text) => expect(idOf(text)).toBe('unclear'))
+
+  // A new job is not finished yet, however the message is meant.
+  it.each([
+    'status: Done',
+    'durumu Done olsun',
+    'ödeme durumu done olarak güncellensin',
+    'Done durumunda açılan modalı düzelt',
+    'set status done and open the modal'
+  ])('never takes the status for finished work: %s', (text) => {
+    expect(idOf(text)).toMatch(/^(none|unclear)$/)
+    expect(statusIn('durumu Bitti olsun', [{ id: 'b', title: 'Bitti' }])).toEqual({ kind: 'unclear' })
+  })
+
+  it.each([
+    ['line breaks', '\n'],
+    ['line breaks with spaces', '\n '],
+    ['spaces', ' '],
+    ['stars', '* '],
+    ['words for status', 'status '],
+    ['openings', 'open it in '],
+    ['titles', 'review ']
+  ])('reads a very long message of %s quickly, and a status at its end', (_name, part) => {
+    const startedAt = performance.now()
+    expect(idOf(part.repeat(40_000 / part.length) + '\n. status: Testing')).toBe('test')
+    expect(performance.now() - startedAt).toBeLessThan(1000)
+  })
+
+  it('does not read a quote as said because the message is long', () => {
+    expect(idOf('```\n' + 'x '.repeat(5000) + 'status: Testing\n' + 'x '.repeat(10) + '\n```')).toBe('none')
+  })
 
   it('treats a title as text, whatever signs it has', () => {
     const odd = [{ id: 'a', title: 'QA (v1.2)+' }, { id: 'b', title: '***' }]

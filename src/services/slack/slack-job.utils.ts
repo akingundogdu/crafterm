@@ -141,7 +141,7 @@ export function jobPrompt(job: SlackJob, boundary = randomBytes(16).toString('he
       '- Do the task in this worktree, on the branch that is checked out. The names of the branch and the folder are labels and say nothing about the task.',
       '- Follow CLAUDE.md.',
       '- When something is unclear, ask in this session. The owner reads it in Slack and answers from there.',
-      ...(job.merges ? [`- ${MERGE_TEXT}`, `- ${CONDITION_TEXT}`, `- ${MIGRATION_TEXT} ${NO_MIGRATION_TEXT}`] : [`- ${NO_MERGE_TEXT}`, `- ${LATER_MERGE_TEXT}`, `- ${MIGRATION_TEXT}`]),
+      ...(job.merges ? [`- ${MERGE_TEXT}`, `- ${CONDITION_TEXT}`, `- ${MIGRATION_TEXT} ${NO_MIGRATION_TEXT}`] : [`- ${NO_MERGE_TEXT}`, `- ${LATER_MERGE_TEXT}`, `- ${CONDITION_TEXT}`, `- ${MIGRATION_TEXT}`]),
       `- ${CLOSE_TEXT}`,
       '- Finish with a report in Turkish that contains the link of the pull request.'
     ].join('\n')

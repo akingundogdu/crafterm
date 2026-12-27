@@ -401,7 +401,9 @@ describe('what Claude is told', () => {
     const prompt = jobPrompt({ ...JOB, merges: true })
     expect(prompt).toContain("Before the merge, read all of the owner's words above again yourself")
     expect(prompt).toContain('a condition that you cannot check, forbid it, or are unclear about it, do not merge: ask in this session')
-    expect(jobPrompt(JOB)).not.toContain('Before the merge')
+    // Also for a merge that the owner asks for later.
+    const later = jobPrompt(JOB)
+    expect(later.indexOf('Before the merge, read all')).toBeGreaterThan(later.indexOf('ask for the merge later'))
   })
 
   it.each([true, false])('has a migration approved before a merge, now or later (merges: %s)', (merges) => {

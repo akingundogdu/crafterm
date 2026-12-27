@@ -1,3 +1,4 @@
+import { isDoneTitle } from '@models/done-status'
 import type { TabWorkStatus, WorkStatus, WorkStatusAction } from '@views/types/types'
 import type { ContextMenuItem } from '@views/components/context-menu/context-menu.types'
 
@@ -60,15 +61,9 @@ export function findWorkStatus(statuses: WorkStatus[], id: string): WorkStatus |
   return statuses.find((s) => s.id === id)
 }
 
-// How a status for finished work may be called, as foldTitle writes it.
-const DONE_TITLES = ['done', 'bitti', 'tamamlandi']
-
-const foldTitle = (title: string): string =>
-  title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\p{M}/gu, '').replace(/ı/g, 'i').trim()
-
-// The status for finished work. None is built in, so it is known by its title.
+// The status for finished work, if one is configured.
 export function findDoneStatus(statuses: WorkStatus[]): WorkStatus | undefined {
-  return statuses.find((s) => DONE_TITLES.includes(foldTitle(s.title)))
+  return statuses.find((s) => isDoneTitle(s.title))
 }
 
 // The action a status runs when a terminal is moved to it by hand, or null.

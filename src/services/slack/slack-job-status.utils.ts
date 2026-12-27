@@ -1,3 +1,4 @@
+import { isDoneTitle } from '@models/done-status'
 import { plain, saysNo, unquoted } from './slack-job-text.utils'
 
 // Whether the owner's own words name the work status of the new session. Only a word for status
@@ -22,12 +23,22 @@ const STATUS = "(?:status(?:'?u(?:nu)?)?|statu(?:su(?:nu)?)?|durum(?:u(?:nu)?)?)
 // "durumunda", "durumuna", "durumu", "statusunde", "status'te".
 const STATUS_AFTER =
   "(?:durum(?:u(?:n[dt]?a|yla)?|[dt]a|a)|statu(?:su(?:n[dt]?e|yle)?|de|ye)|status(?:'?(?:u(?:n[dt]?[ae]|yl[ae])?|t[ae]|a|e))?)"
-// What is asked of the session, so that "the status review screen" is about a screen.
+// What is asked of the session, so that "the status review screen" is about a screen. Only whole
+// forms that ask: "acilan" and "yapilacak" describe something else.
+const NOT_TO = '(?:ac|baslat|calistir|yap|koy|cek|al)ma(?:yin(?:iz)?|sin|z)?|olmasin'
+const OPEN =
+  '(?:ac(?:in(?:iz)?|sana|ar|abilir|ilsin)?|basla(?:sin|t(?:in(?:iz)?|sana|ir|abilir|ilsin)?)|calistir(?:in(?:iz)?|sana|ir|abilir|ilsin)?)'
 const VERB =
-  '(?:olsun|olarak|ol(?:ma)\\p{L}*|ac|acar|acin(?:iz)?|acil\\p{L}*|acsana|acabilir|acma\\p{L}*|basla\\p{L}*|yap|yapar|yapma\\p{L}*|koy\\p{L}*|cek|cekme\\p{L}*|al|alma\\p{L}*|calis\\p{L}*|ile|open|start|run|please|lutfen)'
+  '(?:olsun(?!' + GAP + 'diye)|' + OPEN + '|(?:olarak|ile)' + GAP + '(?:' + OPEN + '|' + NOT_TO + ')|' + NOT_TO +
+  '|yap(?:ar)?|koy(?:ar)?|cek(?:er)?|al(?:ir)?|open|start|run|please|lutfen)'
 const THEN = '(?=' + GAP + VERB + '(?![\\p{L}\\p{N}]))'
-const LAST = '(?=[\\s*_]*(?:[.,;:!?\\n\\u{b6})]|$|(?:and|ve|then|sonra|with)(?![\\p{L}\\p{N}])))'
-const PLACED = '(?:in|with|as|under|set|use)' + GAP + '(?:(?:the|its|a)' + GAP + ')?'
+const STOP = '[\\s*_]*(?:[.,;:!?\\n\\u{b6})]|$)'
+const LAST = '(?=' + STOP + '|[\\s*_]*(?:and|ve|then|sonra|with)(?![\\p{L}\\p{N}]))'
+// "open it in status X": what is opened takes three words at most, and "orders in status X" alone
+// is a part of the task.
+const OPENED = '(?:open|start|run|launch)(?:' + GAP + "[\\p{L}\\p{N}']+){0,3}" + GAP + '(?:in|with|as|at|under)' + GAP
+const SET = '(?:set|use)' + GAP
+const THE = '(?:(?:the|its|a)' + GAP + ')?'
 
 // A title may be written with other signs between its words.
 function titlePattern(title: string): string {
@@ -39,10 +50,12 @@ function patterns(title: string): string[] {
   return [
     START + STATUS + '[*_]*\\s*[:=][\\s*_]*' + named,
     START + STATUS + GAP + named + THEN,
-    START + PLACED + STATUS + GAP + named + LAST,
+    START + OPENED + THE + STATUS + GAP + named + LAST,
+    START + SET + THE + STATUS + GAP + named + '(?=' + STOP + ')',
     '(?:^|[.,;!?\\n])[\\s*_]*' + STATUS + GAP + named + LAST,
     START + title + GAP + STATUS_AFTER + '(?![\\p{L}\\p{N}])' + THEN,
-    START + PLACED + title + GAP + 'status(?![\\p{L}\\p{N}])' + LAST
+    START + OPENED + THE + title + GAP + 'status(?![\\p{L}\\p{N}])' + LAST,
+    START + SET + THE + title + GAP + 'status(?![\\p{L}\\p{N}])(?=' + STOP + ')'
   ]
 }
 
@@ -57,10 +70,24 @@ function around(text: string, from: number, to: number): string {
   return before + ' ' + after
 }
 
-// The status one message names. Longer titles are looked for first and then taken out, so
+// The patterns below try every place of the text, so long runs of white space or of the signs for
+// bold text would take very long. Of a long message only the start and the end are read, after
+// everything quoted was taken out: a cut could go through a quote.
+const TEXT_MAX = 4_000
+
+function readable(message: string): string {
+  const text = plain(unquoted(message))
+    .replace(/\s+/g, (space) => (space.includes('\n') ? '\n' : ' '))
+    .replace(/([*_])[*_]+/g, '$1')
+  if (text.length <= TEXT_MAX) return text
+  return text.slice(0, TEXT_MAX / 2) + ' \u{b6} ' + text.slice(-TEXT_MAX / 2)
+}
+
+// The status one message names. A new job is never finished, so the status for finished work
+// counts as unclear. Longer titles are looked for first and then taken out, so
 // "Needs manual test" is not also "Test".
 export function statusIn(message: string, statuses: StatusTitle[]): NamedStatus {
-  let text = plain(unquoted(message))
+  let text = readable(message)
   const titles = statuses
     .map(({ id, title }) => ({ id, pattern: titlePattern(title) }))
     .filter(({ pattern }) => pattern)
@@ -80,7 +107,7 @@ export function statusIn(message: string, statuses: StatusTitle[]): NamedStatus 
       }
     }
   }
-  if (found.size > 1) return UNCLEAR
+  if (found.size > 1 || statuses.some((s) => found.has(s.id) && isDoneTitle(s.title))) return UNCLEAR
   const [id] = found
   return id === undefined ? NONE : { kind: 'named', id }
 }
