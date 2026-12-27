@@ -64,6 +64,7 @@ import type {
   SlackFailure,
   SlackJobPlace,
   SlackJobStart,
+  SlackJobStatusTitle,
   SlackResult,
   SlackSettingsResult,
   SlackStatus
@@ -541,7 +542,10 @@ export const channels = {
   [Channel.Slack.RemoveToken]: rpc<void, SlackSettingsResult>(),
   [Channel.Slack.SetPermissionAnswers]: rpc<{ isOn: boolean }, SlackSettingsResult>(),
   [Channel.Slack.SetJobStarts]: rpc<{ isOn: boolean }, SlackSettingsResult>(),
-  [Channel.Slack.PrepareJob]: rpc<{ id: string; projectPaths: string[] }, SlackJobPlace | null>(),
+  [Channel.Slack.PrepareJob]: rpc<
+    { id: string; projectPaths: string[]; statuses: SlackJobStatusTitle[] },
+    SlackJobPlace | null
+  >(),
   [Channel.Slack.JobOpened]: rpc<{ id: string; isOk: boolean }, void>(),
   [Channel.Slack.Test]: rpc<void, SlackResult>(),
   [Channel.Slack.Connect]: rpc<{ paneStableId: string; title: string }, SlackResult>(),

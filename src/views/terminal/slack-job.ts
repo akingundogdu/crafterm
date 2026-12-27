@@ -1,9 +1,13 @@
 import { flattenProjects } from '@views/catalog/catalog'
-import { createWorktreeInTerminal } from '@views/commands/commands'
-import { state } from '@views/state/spine'
+import { createWorktreeInTerminal, setTabWorkStatus } from '@views/commands/commands'
+import { settings, state } from '@views/state/spine'
+import { findWorkStatus, resolveWorkStatuses } from '@views/work-status/work-status'
 import { slackService } from '@services'
 import { norm } from '@services/domain/worktree-path'
 import type { SlackJobStart } from '@services/slack/slack.types'
+
+// The work status of a session whose job names none.
+const DEFAULT_STATUS = 'progress'
 
 // Opens the session of a job from Slack behind whatever the user is doing: a new worktree, its
 // terminal, and Claude with the job's prompt. Main decides everything about the job. It names
@@ -13,9 +17,12 @@ export async function onSlackJobStart({ id, branch, title, paneStableId, promptF
   const projects = flattenProjects(state.tree).filter((p) => p.path && (p.supportWorktree || p.iosApp))
   // The sidebar may still be loading; main asks again until it gets an answer.
   if (!projects.length) return
-  const place = await slackService.prepareJob(id, projects.map((p) => p.path))
+  const statuses = resolveWorkStatuses(settings.workStatuses)
+  const titles = statuses.map((s) => ({ id: s.id, title: s.title }))
+  const place = await slackService.prepareJob(id, projects.map((p) => p.path), titles)
   const project = place && projects.find((p) => p.path === place.path)
   if (!project) return
+  const status = findWorkStatus(statuses, place.statusId ?? DEFAULT_STATUS)
   let isOk = false
   try {
     const { nodeId, existed } = await createWorktreeInTerminal({
@@ -30,7 +37,11 @@ export async function onSlackJobStart({ id, branch, title, paneStableId, promptF
       claudePromptFile: promptFile,
       paneStableId,
       isBackground: () => true,
-      isNewOnly: true
+      isNewOnly: true,
+      // Not through changeTabWorkStatus: the action of a status may unload the new session.
+      onOpened: ({ tabId }) => {
+        if (status) setTabWorkStatus(tabId, status.id)
+      }
     })
     isOk = nodeId !== null && !existed
   } catch {

@@ -25,6 +25,7 @@ import type {
   SlackFailure,
   SlackFailureReason,
   SlackJobPlace,
+  SlackJobStatusTitle,
   SlackResult,
   SlackSettingsResult,
   SlackStatus,
@@ -309,8 +310,8 @@ export class SlackService {
   }
 
   // The window's two answers about a job it was asked to open.
-  prepareJob(id: string, projectPaths: string[]): Promise<SlackJobPlace | null> {
-    return this.jobs.prepare(id, projectPaths)
+  prepareJob(id: string, projectPaths: string[], statuses: SlackJobStatusTitle[] = []): Promise<SlackJobPlace | null> {
+    return this.jobs.prepare(id, projectPaths, statuses)
   }
 
   jobOpened(id: string, isOk: boolean): void {

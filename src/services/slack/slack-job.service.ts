@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto'
 import type { PaneTerminal } from '@core/services/terminal.manager/terminal.manager.types'
 import { isUnsure, SlackError, type SlackApi } from './slack-api.service'
 import { isUnchanged, mayStillMerge, readJob, sourceKeysOf, type SlackJobReader } from './slack-job-source.service'
+import { namedStatus } from './slack-job-status.utils'
 import { JOB_VALID_S, acceptedText, finalText, jobPrompt, parseJob } from './slack-job.utils'
 import { isNewerTs } from './slack-text.utils'
 import type {
@@ -17,6 +18,7 @@ import type {
   SlackJobRepo,
   SlackJobStart,
   SlackJobStatus,
+  SlackJobStatusTitle,
   SlackThread
 } from './slack.types'
 
@@ -392,8 +394,9 @@ export class SlackJobs {
   }
 
   // The window has the job and names its projects. Returns where to create the worktree, once
-  // per job, or null when nothing may be started.
-  async prepare(id: string, projectPaths: string[]): Promise<SlackJobPlace | null> {
+  // per job, or null when nothing may be started. The titles of the window's work statuses come
+  // along, so that the owner's text never has to leave main to be compared with them.
+  async prepare(id: string, projectPaths: string[], statuses: SlackJobStatusTitle[] = []): Promise<SlackJobPlace | null> {
     const run = this.runs.get(id)
     if (!run || run.record.state !== 'starting' || run.isPreparing) return null
     run.isPreparing = true
@@ -414,7 +417,14 @@ export class SlackJobs {
     if (run.job.merges && !isMerging && !this.forbidMerge(run)) return null
     run.preparedAt = this.host.now()
     this.log(run.record, 'worktree requested')
-    return place
+    return { ...place, ...this.statusOf(run, statuses) }
+  }
+
+  private statusOf({ job, record }: Run, statuses: SlackJobStatusTitle[]): Pick<SlackJobPlace, 'statusId'> {
+    const newestFirst = [...(job.confirmation ? [job.confirmation.request] : []), job.request]
+    const status = namedStatus(newestFirst, statuses)
+    this.log(record, `work status: ${status.kind}`)
+    return status.kind === 'named' ? { statusId: status.id } : {}
   }
 
   // The owner wrote something else meanwhile: Claude gets a prompt without it.

@@ -161,6 +161,13 @@ export interface SlackJobStart {
 export interface SlackJobPlace {
   path: string // the project's checkout
   base: string // the commit the worktree starts from
+  statusId?: string // the work status that the owner's message names, if it names one
+}
+
+// A configured work status, by which main reads that name.
+export interface SlackJobStatusTitle {
+  id: string
+  title: string
 }
 
 export interface SlackSavedState {

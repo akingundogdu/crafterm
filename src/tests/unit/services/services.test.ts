@@ -202,7 +202,7 @@ const ENTRIES: Entry[] = [
   { ns: 'slack', method: 'removeToken', kind: 'invoke', channel: 'slack:removeToken', args: [], payload: undefined },
   { ns: 'slack', method: 'setPermissionAnswers', kind: 'invoke', channel: 'slack:setPermissionAnswers', args: [true], payload: { isOn: true } },
   { ns: 'slack', method: 'setJobStarts', kind: 'invoke', channel: 'slack:setJobStarts', args: [true], payload: { isOn: true } },
-  { ns: 'slack', method: 'prepareJob', kind: 'invoke', channel: 'slack:prepareJob', args: ['j', ['/r']], payload: { id: 'j', projectPaths: ['/r'] } },
+  { ns: 'slack', method: 'prepareJob', kind: 'invoke', channel: 'slack:prepareJob', args: ['j', ['/r'], [{ id: 's', title: 'S' }]], payload: { id: 'j', projectPaths: ['/r'], statuses: [{ id: 's', title: 'S' }] } },
   { ns: 'slack', method: 'jobOpened', kind: 'invoke', channel: 'slack:jobOpened', args: ['j', true], payload: { id: 'j', isOk: true } },
   { ns: 'slack', method: 'test', kind: 'invoke', channel: 'slack:test', args: [], payload: undefined },
   { ns: 'slack', method: 'connect', kind: 'invoke', channel: 'slack:connect', args: ['p', 'title'], payload: { paneStableId: 'p', title: 'title' } },

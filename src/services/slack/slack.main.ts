@@ -87,7 +87,9 @@ export class SlackController extends BaseService {
     this.handle(Channel.Slack.RemoveToken, () => this.removeToken())
     this.handle(Channel.Slack.SetPermissionAnswers, ({ isOn }) => this.setPermissionAnswers(isOn === true))
     this.handle(Channel.Slack.SetJobStarts, ({ isOn }) => this.setJobStarts(isOn === true))
-    this.handle(Channel.Slack.PrepareJob, ({ id, projectPaths }) => this.service.prepareJob(id, projectPaths))
+    this.handle(Channel.Slack.PrepareJob, ({ id, projectPaths, statuses }) =>
+      this.service.prepareJob(id, projectPaths, statuses)
+    )
     this.handle(Channel.Slack.JobOpened, ({ id, isOk }) => this.service.jobOpened(id, isOk))
     this.handle(Channel.Slack.Test, () => this.service.test())
     this.handle(Channel.Slack.Connect, ({ paneStableId, title }) => this.service.connect(paneStableId, title))

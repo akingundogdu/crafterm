@@ -837,6 +837,34 @@ describe('once and only once', () => {
   })
 })
 
+describe('the work status that the owner names', () => {
+  const STATUSES = [{ id: 'test', title: 'Testing' }, { id: 'u1', title: 'Urgent' }]
+  const statusFor = async (source: RawMessage, payload = {}): Promise<string | undefined> => {
+    world.job(source, payload)
+    await world.rounds()
+    return (await world.service.prepareJob('job-1', ['/repos/pianopal'], STATUSES))?.statusId
+  }
+
+  it('is taken from the task', async () => {
+    expect(await statusFor(world.ask(`<@${BOT}> fix the login in crafterm. status: Testing`))).toBe('test')
+    const text = JSON.stringify([logs, world.saved()])
+    expect(text).toContain('job job-1 work status: named')
+    expect(text).not.toContain('Testing')
+  })
+
+  it('is taken from the confirming message first', async () => {
+    const source = world.ask(`<@${BOT}> fix the login. status: Testing`)
+    const confirm = world.ask(`<@${BOT}> crafterm'de yap, durumu Urgent olsun`, { thread_ts: source.ts })
+    expect(await statusFor(source, { confirm_ts: confirm.ts })).toBe('u1')
+  })
+
+  it('is never taken from what anybody else wrote', async () => {
+    const source = world.ask()
+    world.slack.write({ channel: source.channel, thread_ts: source.ts, user: OTHER, text: 'status: Urgent' })
+    expect(await statusFor(source)).toBeUndefined()
+  })
+})
+
 describe('what refuses or ends a job', () => {
   it('reads nothing while it is off or not set up', async () => {
     world.service.setJobStarts(false)
