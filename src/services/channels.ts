@@ -62,6 +62,8 @@ import type { SecretsResult } from './secrets/secrets.types'
 import type {
   SlackConfig,
   SlackFailure,
+  SlackJobPlace,
+  SlackJobStart,
   SlackResult,
   SlackSettingsResult,
   SlackStatus
@@ -187,11 +189,15 @@ export const Channel = {
     SetToken: 'slack:setToken',
     RemoveToken: 'slack:removeToken',
     SetPermissionAnswers: 'slack:setPermissionAnswers',
+    SetJobStarts: 'slack:setJobStarts',
+    PrepareJob: 'slack:prepareJob',
+    JobOpened: 'slack:jobOpened',
     Test: 'slack:test',
     Connect: 'slack:connect',
     Disconnect: 'slack:disconnect',
     Changed: 'slack:changed',
-    Failed: 'slack:failed'
+    Failed: 'slack:failed',
+    JobStart: 'slack:jobStart'
   },
   Notebook: {
     Tree: 'notebook:tree',
@@ -534,11 +540,15 @@ export const channels = {
   [Channel.Slack.SetToken]: rpc<{ token: string }, SlackSettingsResult>(),
   [Channel.Slack.RemoveToken]: rpc<void, SlackSettingsResult>(),
   [Channel.Slack.SetPermissionAnswers]: rpc<{ isOn: boolean }, SlackSettingsResult>(),
+  [Channel.Slack.SetJobStarts]: rpc<{ isOn: boolean }, SlackSettingsResult>(),
+  [Channel.Slack.PrepareJob]: rpc<{ id: string; projectPaths: string[] }, SlackJobPlace | null>(),
+  [Channel.Slack.JobOpened]: rpc<{ id: string; isOk: boolean }, void>(),
   [Channel.Slack.Test]: rpc<void, SlackResult>(),
   [Channel.Slack.Connect]: rpc<{ paneStableId: string; title: string }, SlackResult>(),
   [Channel.Slack.Disconnect]: rpc<{ paneStableId: string }, void>(),
   [Channel.Slack.Changed]: evt<SlackStatus>(),
   [Channel.Slack.Failed]: evt<SlackFailure>(),
+  [Channel.Slack.JobStart]: evt<SlackJobStart>(),
 
   // ── secrets ──
   [Channel.Secrets.Available]: rpc<void, boolean>(),

@@ -48,6 +48,9 @@ export const pmTicketDir = (): string => join(stateDir(), 'pm-ticket')
 // Slack settings (without the token) and the connected sessions; owned by main.
 export const slackStatePath = (): string => join(stateDir(), 'slack-sessions.json')
 
+// The prompt of each session that is being started for a job from Slack, until Claude has it.
+export const slackJobsDir = (): string => join(stateDir(), 'slack-jobs')
+
 // Where the permission hook in ~/.claude/settings.json reaches main. The hook script expects
 // this place relative to its own.
 export const permissionSocketPath = (): string => join(stateDir(), 'run', 'permission.sock')

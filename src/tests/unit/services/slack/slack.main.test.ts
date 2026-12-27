@@ -72,7 +72,7 @@ describe('the bot token over IPC', () => {
     const answers = [call('slack:setToken', { token: ` ${TOKEN} ` }), call('slack:status')]
     expect(answers).toEqual([
       { ok: true },
-      { hasToken: true, isReady: true, channelId: 'C0123456789', ownerId: 'U0OWNER01', isAnsweringPermissions: false, connectedPaneIds: [], pausedPaneIds: [] }
+      { hasToken: true, isReady: true, channelId: 'C0123456789', ownerId: 'U0OWNER01', isAnsweringPermissions: false, isStartingJobs: false, connectedPaneIds: [], pausedPaneIds: [] }
     ])
     expect(JSON.stringify([answers, emitted])).not.toContain(TOKEN)
     expect(emitted.length).toBeGreaterThan(0)
@@ -187,6 +187,24 @@ describe('answering permission prompts from Slack', () => {
     expect(await call('slack:removeToken')).toEqual({ ok: true })
     expect(call('slack:status')).toMatchObject({ hasToken: false })
     expect(readFileSync(settingsPath(), 'utf8')).toBe('{ broken')
+  })
+})
+
+describe('starting sessions from Slack', () => {
+  const turn = (isOn: boolean): unknown => call('slack:setJobStarts', { isOn })
+  const isOn = (): boolean => (call('slack:status') as { isStartingJobs: boolean }).isStartingJobs
+
+  it('is off, needs a token, outlives a restart and goes with the token', async () => {
+    expect(isOn()).toBe(false)
+    expect(turn(true)).toEqual({ ok: false, error: 'no_token' })
+    call('slack:setToken', { token: TOKEN })
+    expect(turn(true)).toEqual({ ok: true })
+    controller.dispose()
+    controller = new SlackController()
+    controller.register()
+    expect(isOn()).toBe(true)
+    expect(await call('slack:removeToken')).toEqual({ ok: true })
+    expect(isOn()).toBe(false)
   })
 })
 

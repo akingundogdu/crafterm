@@ -65,6 +65,11 @@ export const Slack = {
       'Adds a hook to ~/.claude/settings.json. A Claude session that is already running may need a restart to use it.',
     permissionsOn: 'Permission prompts of connected sessions can be answered in their thread.',
     permissionsOff: 'Permission prompts are answered on the Mac only.',
+    jobs: 'Start sessions from Slack',
+    jobsWarning:
+      'Whoever can write as the bot can then start Claude on this Mac, with a message about Crafterm that you wrote to the bot shortly before. Only turn this on when you trust the server of the bot, and check a merge question on the Mac or in GitHub when in doubt.',
+    jobsOn: 'Jobs that you give @pianopal start a session here.',
+    jobsOff: 'Jobs from Slack start no session here.',
     save: 'Save',
     saved: 'Saved.',
     remove: 'Remove token',

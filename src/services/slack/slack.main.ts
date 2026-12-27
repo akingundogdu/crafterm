@@ -20,6 +20,9 @@ import { deleteSecret, getSecret, hasSecret, setSecret } from '@core/services/se
 import { MAIN_ONLY_SECRET_ID } from '@core/services/secrets/secrets.utils'
 import * as terminal from '@core/services/terminal.manager/terminal.manager.service'
 import { SlackApi } from './slack-api.service'
+import { removeOtherPrompts, removePrompt, writePrompt } from './slack-job-prompt.service'
+import { placeForJob } from './slack-job-repo.service'
+import type { SlackJobDeps } from './slack-job.service'
 import { installHook, uninstallHook, writeHookScript, type PermissionHookPaths } from './slack-permission-hook.service'
 import { PermissionSocket } from './slack-permission-socket.service'
 import { isBotToken } from './slack-store.service'
@@ -37,6 +40,14 @@ const hookPaths = (): PermissionHookPaths => ({
   binDir: statuslineBinDir(),
   scriptSource: join(runtimeDir(), 'templates', 'slack-permission-hook.sh.tmpl')
 })
+
+const jobs: SlackJobDeps = {
+  writePrompt,
+  removePrompt,
+  removeOtherPrompts,
+  open: (start) => terminal.sendToRenderer(Channel.Slack.JobStart, start),
+  place: placeForJob
+}
 
 function isInteractive(sessionId: string): boolean | null {
   const path = findTranscript(sessionId)
@@ -60,6 +71,7 @@ export class SlackController extends BaseService {
     isInteractive,
     waitingSince: (paneStableId) => scanWaitingDir(claudeWaitingDir()).get(paneStableId) ?? null,
     isShuttingDown: terminal.isDraining,
+    jobs,
     onChange: (status) => this.broadcast(Channel.Slack.Changed, status),
     onFailure: (failure) => this.broadcast(Channel.Slack.Failed, failure),
     now: Date.now,
@@ -74,6 +86,9 @@ export class SlackController extends BaseService {
     this.handle(Channel.Slack.SetToken, ({ token }) => this.setToken(token))
     this.handle(Channel.Slack.RemoveToken, () => this.removeToken())
     this.handle(Channel.Slack.SetPermissionAnswers, ({ isOn }) => this.setPermissionAnswers(isOn === true))
+    this.handle(Channel.Slack.SetJobStarts, ({ isOn }) => this.setJobStarts(isOn === true))
+    this.handle(Channel.Slack.PrepareJob, ({ id, projectPaths }) => this.service.prepareJob(id, projectPaths))
+    this.handle(Channel.Slack.JobOpened, ({ id, isOk }) => this.service.jobOpened(id, isOk))
     this.handle(Channel.Slack.Test, () => this.service.test())
     this.handle(Channel.Slack.Connect, ({ paneStableId, title }) => this.service.connect(paneStableId, title))
     this.handle(Channel.Slack.Disconnect, ({ paneStableId }) => this.service.disconnect(paneStableId))
@@ -112,6 +127,11 @@ export class SlackController extends BaseService {
     return uninstallHook(hookPaths())
   }
 
+  private setJobStarts(isOn: boolean): SlackSettingsResult {
+    if (isOn && !this.service.status().hasToken) return { ok: false, error: 'no_token' }
+    return this.service.setJobStarts(isOn) ? { ok: true } : { ok: false, error: 'not_stored' }
+  }
+
   private setToken(value: string): SlackSettingsResult {
     const token = String(value).trim()
     if (!isBotToken(token)) return { ok: false, error: 'invalid_token' }
@@ -126,6 +146,7 @@ export class SlackController extends BaseService {
       deleteSecret(secretsDir(), MAIN_ONLY_SECRET_ID, TOKEN_KEY)
     )
     if (!ok) return { ok: false, error: 'not_stored' }
+    this.service.setJobStarts(false)
     this.service.tokenChanged()
     return this.setPermissionAnswers(false)
   }

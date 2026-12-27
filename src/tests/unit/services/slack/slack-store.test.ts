@@ -3,7 +3,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { beforeEach, describe, it, expect } from 'vitest'
 import { isBotToken, isChannelId, isMemberId, loadSlackState, saveSlackState } from '@services/slack/slack-store.service'
-import type { SlackConnection } from '@services/slack/slack.types'
+import type { SlackConnection, SlackJobRecord } from '@services/slack/slack.types'
 
 const CONNECTION: SlackConnection = {
   paneStableId: 'p1',
@@ -26,6 +26,17 @@ const CONNECTION: SlackConnection = {
   handledTs: ['1.3'],
   aliveAt: 1700000000000
 }
+const JOB: SlackJobRecord = {
+  id: 'job-1',
+  ts: '1.4',
+  channelId: 'C0123456789',
+  sourceKeys: ['C0ALERTS01/1.3', 'C0ALERTS01/1.5'],
+  paneStableId: 'p2',
+  merges: true,
+  state: 'done',
+  at: 1700000000000,
+  owed: { state: 'failed', reason: 'busy' }
+}
 const CONFIG = { channelId: 'C0123456789', ownerId: 'U0OWNER01' }
 
 let dir = ''
@@ -37,14 +48,14 @@ beforeEach(() => {
 
 describe('slack state file', () => {
   it('round-trips and leaves no temp file', () => {
-    const state = { config: CONFIG, isAnsweringPermissions: true, connections: [CONNECTION] }
+    const state = { config: CONFIG, isAnsweringPermissions: true, isStartingJobs: true, connections: [CONNECTION], jobs: [JOB] }
     saveSlackState(path, state)
     expect(loadSlackState(path)).toEqual(state)
     expect(readdirSync(join(dir, 'state'))).toEqual(['slack-sessions.json'])
   })
 
   it('starts empty without a file or with a broken one', () => {
-    const empty = { config: { channelId: '', ownerId: '' }, isAnsweringPermissions: false, connections: [] }
+    const empty = { config: { channelId: '', ownerId: '' }, isAnsweringPermissions: false, isStartingJobs: false, connections: [], jobs: [] }
     expect(loadSlackState(path)).toEqual(empty)
     writeFileSync(join(dir, 'broken.json'), '{')
     expect(loadSlackState(join(dir, 'broken.json'))).toEqual(empty)
@@ -55,6 +66,14 @@ describe('slack state file', () => {
     const connections = [{ ...CONNECTION, offset: -1 }, { ...CONNECTION, threadTs: 5 }, null, CONNECTION]
     writeFileSync(file, JSON.stringify({ config: { channelId: '#general', ownerId: 7 }, connections }))
     expect(loadSlackState(file)).toMatchObject({ config: { channelId: '', ownerId: '' }, connections: [CONNECTION] })
+  })
+
+  it('keeps a damaged job as handled rather than starting it again', () => {
+    const file = join(dir, 'jobs.json')
+    const jobs = [{ ...JOB, state: 'new', owed: { state: 'failed', reason: 'because' } }, { ...JOB, id: 5 }, null]
+    writeFileSync(file, JSON.stringify({ config: CONFIG, isStartingJobs: 1, connections: [], jobs }))
+    expect(loadSlackState(file)).toMatchObject({ isStartingJobs: false, jobs: [{ id: 'job-1', state: 'done', owed: null }] })
+    expect(loadSlackState(file).jobs).toHaveLength(1)
   })
 
   it('takes an unknown outcome of a request for none', () => {

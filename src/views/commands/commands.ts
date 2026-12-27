@@ -1914,6 +1914,11 @@ export interface CreateWorktreeOptions extends TabLaunch {
   // Seed a Claude session in that same terminal instead of a raw `trailing`
   // command — the daily plan's "Run in worktree" (setup + Claude in one pane).
   claudePrompt?: string
+  // The same with a prompt that is in a file, for text that must not be typed: a shell that is
+  // still starting drops a long line, and the lines after it would lose their quotes.
+  claudePromptFile?: string
+  // Open nothing when the branch or its folder has a worktree already, instead of entering it.
+  isNewOnly?: boolean
   isPlanMode?: boolean
   // Whole-session Claude flags for that seeded session (see claudeLaunchFlags).
   model?: ClaudeModel | null
@@ -2024,8 +2029,11 @@ export async function createWorktreeInTerminal(
   const base = opts.base.trim() || 'main'
   const worktreePath = worktreePathFor(repoRoot, branch)
   const title = opts.title || branch
-  const trailing = opts.claudePrompt
-    ? `claude${claudeLaunchFlags({ isPlanMode: opts.isPlanMode, model: opts.model, effort: opts.effort })} ${shQuote(opts.claudePrompt)}`
+  const promptArg = opts.claudePromptFile
+    ? `"$(/bin/cat ${shQuote(opts.claudePromptFile)})"`
+    : opts.claudePrompt && shQuote(opts.claudePrompt)
+  const trailing = promptArg
+    ? `claude${claudeLaunchFlags({ isPlanMode: opts.isPlanMode, model: opts.model, effort: opts.effort })} ${promptArg}`
     : opts.trailing
 
   // The overlay lists the configured scripts as their own rows, so the user sees
@@ -2046,6 +2054,10 @@ export async function createWorktreeInTerminal(
     (w) => w.branch === branch || norm(w.path) === worktreePath
   )
   const existed = !!existing
+  if (existed && opts.isNewOnly) {
+    progress.close()
+    return { worktreePath, nodeId: null, paneId: null, tabId: null, existed }
+  }
   const targetPath = existing ? norm(existing.path) : worktreePath
   // An existing worktree is entered, not rebuilt — the setup scripts belong to a
   // FRESH worktree, so re-running them (a full re-index, a dependency install)
@@ -2086,7 +2098,7 @@ export async function createWorktreeInTerminal(
       title,
       titleLocked: opts.titleLocked,
       command: existingNode ? trailing : command,
-      claude: opts.claude || !!opts.claudePrompt,
+      claude: opts.claude || !!promptArg,
       cwd: existingNode ? targetPath : repoRoot,
       dailyTaskId: opts.dailyTaskId,
       paneStableId: opts.paneStableId,

@@ -87,6 +87,7 @@ class World {
       isInteractive: (id) => this.isInteractive[id] ?? null,
       waitingSince: () => this.waitingAt,
       isShuttingDown: () => this.isShuttingDown,
+      jobs: { writePrompt: () => '', removePrompt: () => {}, removeOtherPrompts: () => {}, open: () => {}, place: async () => 'unknown_repo' },
       onChange: () => {},
       onFailure: (failure) => this.failures.push(failure),
       now: () => this.clock,

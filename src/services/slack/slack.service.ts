@@ -1,7 +1,8 @@
 import { open, readdir, stat } from 'fs/promises'
 import { basename, join } from 'path'
 import type { PaneTerminal } from '@core/services/terminal.manager/terminal.manager.types'
-import { SlackError, type SlackApi } from './slack-api.service'
+import { isUnsure, SlackError, type SlackApi } from './slack-api.service'
+import { SlackJobs, type SlackJobDeps } from './slack-job.service'
 import { PermissionDesk, type PermissionCall } from './slack-permission.service'
 import { parsePermissionPrompt } from './slack-permission.utils'
 import { isChannelId, isMemberId, loadSlackState, saveSlackState } from './slack-store.service'
@@ -23,9 +24,11 @@ import type {
   SlackConnection,
   SlackFailure,
   SlackFailureReason,
+  SlackJobPlace,
   SlackResult,
   SlackSettingsResult,
-  SlackStatus
+  SlackStatus,
+  SlackThread
 } from './slack.types'
 
 const TICK_MS = 3_000
@@ -81,8 +84,6 @@ const HOLD_TEXT: Record<HoldReason, string> = {
 
 // The reasons that concern every connection alike, so they are reported once for all.
 const SHARED_REASONS: SlackFailureReason[] = ['network', 'rate_limited', 'invalid_auth', 'not_configured', 'storage']
-// Slack answers these when a message may have been posted all the same.
-const UNSURE_CODES = ['network', 'internal_error', 'fatal_error', 'request_timeout', 'service_unavailable', 'unknown', 'no_ts']
 
 type EndReason = 'user' | 'session_ended' | 'session_changed' | 'transcript_gone' | 'expired' | 'thread_gone'
 
@@ -107,6 +108,7 @@ export interface SlackServiceDeps {
   isInteractive: (sessionId: string) => boolean | null
   waitingSince: (paneStableId: string) => number | null // when the waiting hook last marked it
   isShuttingDown: () => boolean
+  jobs: SlackJobDeps
   onChange: (status: SlackStatus) => void
   onFailure: (failure: SlackFailure) => void
   now: () => number
@@ -182,8 +184,32 @@ export class SlackService {
   private isStopped = false
   private isUnsaved = false
   private isAnsweringPermissions = false
+  private readonly jobs: SlackJobs
 
-  constructor(private readonly deps: SlackServiceDeps) {}
+  constructor(private readonly deps: SlackServiceDeps) {
+    this.jobs = new SlackJobs(
+      {
+        api: deps.api,
+        config: () => this.config,
+        isReady: () => this.status().isReady && !this.isTokenLeaving,
+        isAnsweringPermissions: () => this.isAnsweringPermissions,
+        isQuitting: () => this.isQuitting(),
+        botId: () => this.botId(),
+        now: deps.now,
+        pausedUntil: () => this.pausedUntil,
+        spacePost: () => this.spacePost(),
+        save: () => this.save(),
+        persist: () => this.persist(),
+        schedule: () => this.schedule(),
+        terminal: deps.terminal,
+        isConnected: (paneStableId) => this.lives.has(paneStableId),
+        connect: (paneStableId, thread) => this.joinThread(paneStableId, thread),
+        onFailure: (e, failures) => this.jobsFailed(e, failures),
+        onRecovered: () => this.clearReports('')
+      },
+      deps.jobs
+    )
+  }
 
   // Loads the saved connections. Each one stays asleep until its pane runs the same Claude
   // session again; a pane that is not restored yet is not a pane that is gone.
@@ -192,6 +218,7 @@ export class SlackService {
     this.config = saved.config
     this.isAnsweringPermissions = saved.isAnsweringPermissions
     for (const conn of saved.connections) this.lives.set(conn.paneStableId, this.newLive(conn))
+    this.jobs.load(saved.isStartingJobs, saved.jobs)
     this.schedule()
   }
 
@@ -214,6 +241,7 @@ export class SlackService {
       hasToken,
       isReady: hasToken && this.config.channelId !== '' && this.config.ownerId !== '',
       isAnsweringPermissions: this.isAnsweringPermissions,
+      isStartingJobs: this.jobs.isOn,
       connectedPaneIds: [...this.lives.keys()],
       pausedPaneIds: [...this.lives].flatMap(([id, live]) => (live.aliveSince ? [] : [id]))
     }
@@ -232,6 +260,8 @@ export class SlackService {
       this.config = previous
       return { ok: false, error: 'not_stored' }
     }
+    this.jobs.retryNow()
+    this.schedule()
     this.deps.onChange(this.status())
     return { ok: true }
   }
@@ -255,6 +285,36 @@ export class SlackService {
     }
     this.deps.onChange(this.status())
     return true
+  }
+
+  // Turns starting sessions for @pianopal's jobs on or off. Off holds whatever the disk says; a
+  // session that is already being opened still gets its thread.
+  setJobStarts(isOn: boolean): boolean {
+    if (this.jobs.isOn === isOn) return true
+    this.jobs.isOn = isOn
+    if (isOn) {
+      try {
+        this.save()
+      } catch {
+        this.jobs.isOn = false
+        return false
+      }
+      this.jobs.retryNow()
+    } else {
+      this.persist()
+    }
+    this.schedule()
+    this.deps.onChange(this.status())
+    return true
+  }
+
+  // The window's two answers about a job it was asked to open.
+  prepareJob(id: string, projectPaths: string[]): Promise<SlackJobPlace | null> {
+    return this.jobs.prepare(id, projectPaths)
+  }
+
+  jobOpened(id: string, isOk: boolean): void {
+    this.jobs.opened(id, isOk)
   }
 
   // A permission dialog opened in some pane. Only one of a connected session is asked about in
@@ -289,6 +349,8 @@ export class SlackService {
     this.reported.clear()
     this.pausedUntil = 0
     for (const live of this.lives.values()) live.retryAt = 0
+    this.jobs.retryNow()
+    this.schedule()
     this.deps.onChange(this.status())
   }
 
@@ -297,6 +359,7 @@ export class SlackService {
   async withoutConnections<T>(remove: () => T): Promise<T> {
     this.isTokenLeaving = true
     try {
+      await this.jobs.stop()
       await Promise.all(this.connecting.values())
       await Promise.all([...this.lives.values()].map((live) => this.end(live, 'user')))
       return remove()
@@ -326,11 +389,29 @@ export class SlackService {
 
   private async startConnect(paneStableId: string, title: string): Promise<SlackResult> {
     try {
-      const reason = await this.openThread(paneStableId, title)
+      const reason = await this.openSession(paneStableId, (path) => this.newThread(path, title))
       if (reason) console.warn(`[slack] connect failed: ${reason}`)
       return reason ? { ok: false, reason } : { ok: true }
     } catch (e) {
       return { ok: false, reason: this.logFailure('connect', e).reason }
+    } finally {
+      this.connecting.delete(paneStableId)
+    }
+  }
+
+  // Connects a session started for a job to the thread of that job. The whole session belongs to
+  // it, so nothing Claude said before this is left out.
+  private async joinThread(paneStableId: string, thread: SlackThread): Promise<SlackFailureReason | null> {
+    if (this.lives.has(paneStableId)) return null
+    if (this.isTokenLeaving) return 'not_configured'
+    const joining = this.openSession(paneStableId, async () => ({ ...thread, offset: 0 })).then(
+      (reason): SlackResult => (reason ? { ok: false, reason } : { ok: true }),
+      (e: unknown): SlackResult => ({ ok: false, reason: this.logFailure('connect', e).reason })
+    )
+    this.connecting.set(paneStableId, joining)
+    try {
+      const result = await joining
+      return result.ok ? null : result.reason
     } finally {
       this.connecting.delete(paneStableId)
     }
@@ -344,6 +425,8 @@ export class SlackService {
   // One round over all connections. Rounds never overlap: the next is planned after this one.
   async tick(): Promise<void> {
     if (this.isUnsaved) this.persist()
+    if (this.isQuitting()) return
+    // The connected sessions first: jobs share Slack's limits with them.
     for (const live of [...this.lives.values()]) {
       if (this.isQuitting()) return
       try {
@@ -352,6 +435,7 @@ export class SlackService {
         this.logFailure('step', e)
       }
     }
+    await this.jobs.tick()
   }
 
   private isQuitting(): boolean {
@@ -359,7 +443,7 @@ export class SlackService {
   }
 
   private schedule(): void {
-    if (this.timer || this.isStopped || (!this.lives.size && !this.isUnsaved)) return
+    if (this.timer || this.isStopped || (!this.lives.size && !this.isUnsaved && !this.jobs.isActive())) return
     this.timer = setTimeout(() => {
       void this.tick().finally(() => {
         this.timer = null
@@ -404,7 +488,9 @@ export class SlackService {
       saveSlackState(this.deps.statePath(), {
         config: this.config,
         isAnsweringPermissions: this.isAnsweringPermissions,
-        connections: [...this.lives.values()].map((live) => live.conn)
+        isStartingJobs: this.jobs.isOn,
+        connections: [...this.lives.values()].map((live) => live.conn),
+        jobs: this.jobs.records()
       })
       this.isUnsaved = false
     } catch {
@@ -454,7 +540,23 @@ export class SlackService {
     return live.aliveSince && live.transcript.lastAt > record.at ? 'ours' : 'unclear'
   }
 
-  private async openThread(paneStableId: string, title: string): Promise<SlackFailureReason | null> {
+  // Opens a thread of its own for a session. Everything before the returned byte is earlier
+  // history and is never posted.
+  private async newThread(path: string, title: string): Promise<SlackThread & { offset: number }> {
+    const { channelId } = this.config
+    const offset = await lastLineEnd(path)
+    await this.botId()
+    const name = oneLine(title, 80) || basename(path, '.jsonl')
+    const [root] = toSlackParts(`Claude session "${name}" is connected. Its owner can reply in this thread.`)
+    const key = `connect:${basename(path, '.jsonl')}:${this.deps.now()}`
+    return { channelId, ts: await this.deps.api.post(channelId, root, { key }), offset }
+  }
+
+  // Connects the pane's session to the thread that `thread` provides once the pane is fit for it.
+  private async openSession(
+    paneStableId: string,
+    thread: (path: string) => Promise<SlackThread & { offset: number }>
+  ): Promise<SlackFailureReason | null> {
     if (!this.status().isReady) return 'not_configured'
     if (!this.hasClaude(paneStableId)) return 'no_claude'
     const sessionId = this.recordedSession(paneStableId)?.id
@@ -463,13 +565,7 @@ export class SlackService {
     if (!path) return 'no_transcript'
     if (!this.deps.isInteractive(sessionId)) return 'nested_session'
 
-    const { channelId } = this.config
-    // Everything before this byte is earlier history and is never posted.
-    const offset = await lastLineEnd(path)
-    await this.botId()
-    const name = oneLine(title, 80) || basename(path, '.jsonl')
-    const [root] = toSlackParts(`Claude session "${name}" is connected. Its owner can reply in this thread.`)
-    const threadTs = await this.deps.api.post(channelId, root, { key: `connect:${sessionId}:${this.deps.now()}` })
+    const { channelId, ts: threadTs, offset } = await thread(path)
 
     const live = this.newLive({
       paneStableId,
@@ -517,7 +613,7 @@ export class SlackService {
     live.isClosed = true
     live.desk.closeAll()
     this.lives.delete(live.conn.paneStableId)
-    this.forgetReports(live)
+    this.forgetReports(live.conn.paneStableId)
     this.persist()
     console.info(`[slack] disconnected: ${reason}`)
     this.deps.onChange(this.status())
@@ -571,7 +667,7 @@ export class SlackService {
       this.deps.onChange(this.status())
     }
     if (!live.path || !(await stat(live.path).catch(() => null))) {
-      this.report(live, 'transcript_gone')
+      this.report(live.conn.paneStableId, 'transcript_gone')
       await this.end(live, 'transcript_gone')
       return false
     }
@@ -588,7 +684,7 @@ export class SlackService {
       if (live.isClosed) return false
       const { reason, retryAfterMs } = this.logFailure(step, e)
       if (reason === 'thread_not_found') {
-        this.report(live, reason)
+        this.report(live.conn.paneStableId, reason)
         await this.end(live, 'thread_gone')
         return false
       }
@@ -597,33 +693,45 @@ export class SlackService {
       live.retryAt = now + Math.min(BACKOFF_MS * 2 ** (live.failures - 1), BACKOFF_MAX_MS)
       if (reason === 'rate_limited') this.pausedUntil = now + retryAfterMs
       const isTransient = reason === 'network' || reason === 'rate_limited'
-      if (!isTransient || live.failures >= NOTIFY_AFTER) this.report(live, reason)
+      if (!isTransient || live.failures >= NOTIFY_AFTER) this.report(live.conn.paneStableId, reason)
       return false
     }
   }
 
-  private failureKey(live: Live, reason: SlackFailureReason): string {
-    return SHARED_REASONS.includes(reason) ? reason : `${live.conn.paneStableId}:${reason}`
+  private failureKey(paneStableId: string, reason: SlackFailureReason): string {
+    return SHARED_REASONS.includes(reason) ? reason : `${paneStableId}:${reason}`
   }
 
   // Each failure reaches the user once, until a later round works again.
-  private report(live: Live, reason: SlackFailureReason): void {
-    const key = this.failureKey(live, reason)
+  private report(paneStableId: string, reason: SlackFailureReason): void {
+    const key = this.failureKey(paneStableId, reason)
     if (this.reported.has(key)) return
     this.reported.add(key)
-    this.deps.onFailure({ paneStableId: live.conn.paneStableId, reason })
+    this.deps.onFailure({ paneStableId, reason })
+  }
+
+  // A failure while reading or answering jobs. It belongs to no pane.
+  private jobsFailed(e: unknown, failures: number): void {
+    const { reason, retryAfterMs } = this.logFailure('jobs', e)
+    if (reason === 'rate_limited') this.pausedUntil = this.deps.now() + retryAfterMs
+    const isTransient = reason === 'network' || reason === 'rate_limited'
+    if (reason !== 'thread_not_found' && (!isTransient || failures >= NOTIFY_AFTER)) this.report('', reason)
   }
 
   private recovered(live: Live): void {
     if (!live.failures) return
     live.failures = 0
-    this.forgetReports(live)
+    this.clearReports(live.conn.paneStableId)
+  }
+
+  private clearReports(paneStableId: string): void {
+    this.forgetReports(paneStableId)
     for (const reason of SHARED_REASONS) this.reported.delete(reason)
   }
 
-  private forgetReports(live: Live): void {
+  private forgetReports(paneStableId: string): void {
     for (const key of [...this.reported]) {
-      if (key.startsWith(`${live.conn.paneStableId}:`)) this.reported.delete(key)
+      if (key.startsWith(`${paneStableId}:`)) this.reported.delete(key)
     }
   }
 
@@ -750,16 +858,21 @@ export class SlackService {
     }
   }
 
-  private async postSpaced(live: Live, key: string, text: string): Promise<void> {
-    const { conn } = live
+  // Slack takes about one message a second, whoever sends it.
+  private async spacePost(): Promise<void> {
     const wait = this.lastPostAt + POST_SPACING_MS - this.deps.now()
     if (wait > 0) await this.deps.sleep(wait)
     this.lastPostAt = this.deps.now()
+  }
+
+  private async postSpaced(live: Live, key: string, text: string): Promise<void> {
+    const { conn } = live
+    await this.spacePost()
     try {
       await this.deps.api.post(conn.channelId, text, { threadTs: conn.threadTs, key })
     } catch (e) {
       // Keep the key when the message may be there all the same: the next try looks first.
-      if (e instanceof SlackError && !UNSURE_CODES.includes(e.code)) {
+      if (e instanceof SlackError && !isUnsure(e)) {
         conn.inflightKey = null
         this.save()
       }

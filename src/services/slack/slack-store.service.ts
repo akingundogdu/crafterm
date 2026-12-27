@@ -3,6 +3,9 @@ import { dirname } from 'path'
 import type {
   SlackConfig,
   SlackConnection,
+  SlackJobOutcome,
+  SlackJobReason,
+  SlackJobRecord,
   SlackPermissionOutcome,
   SlackPermissionRequest,
   SlackSavedState
@@ -77,6 +80,40 @@ function parseConnection(value: unknown): SlackConnection | null {
   }
 }
 
+const JOB_STATES: SlackJobRecord['state'][] = ['accepting', 'starting', 'running', 'done']
+const JOB_REASONS: Record<SlackJobReason, true> = {
+  off: true,
+  expired: true,
+  malformed: true,
+  not_owner: true,
+  source_unreadable: true,
+  already_used: true,
+  unknown_repo: true,
+  busy: true,
+  worktree_failed: true,
+  claude_not_started: true,
+  connect_failed: true,
+  interrupted: true
+}
+const isJobReason = (value: unknown): value is SlackJobReason => typeof value === 'string' && Object.hasOwn(JOB_REASONS, value)
+
+function parseOwed(value: unknown): SlackJobOutcome | null {
+  if (!isObject(value)) return null
+  if (value.state === 'started') return { state: 'started', merges: value.merges === true }
+  return value.state === 'failed' && isJobReason(value.reason) ? { state: 'failed', reason: value.reason } : null
+}
+
+function parseJobRecord(value: unknown): SlackJobRecord | null {
+  if (!isObject(value)) return null
+  const { id, ts, channelId, sourceKeys, paneStableId, at } = value
+  if (typeof id !== 'string' || typeof ts !== 'string' || typeof channelId !== 'string') return null
+  if (typeof paneStableId !== 'string' || typeof at !== 'number') return null
+  // A record that is damaged further still says that its job was read, so it is not started.
+  const state = JOB_STATES.find((s) => s === value.state) ?? 'done'
+  const keys = (Array.isArray(sourceKeys) ? sourceKeys : []).filter((key): key is string => typeof key === 'string')
+  return { id, ts, channelId, sourceKeys: keys, paneStableId, merges: value.merges === true, state, at, owed: parseOwed(value.owed) }
+}
+
 // The bridge's own state file, owned by main. The renderer rewrites crafterm-state.json as a
 // whole, so positions that must survive a crash cannot live there.
 export function loadSlackState(path: string): SlackSavedState {
@@ -90,7 +127,9 @@ export function loadSlackState(path: string): SlackSavedState {
   return {
     config: parseConfig(saved.config),
     isAnsweringPermissions: saved.isAnsweringPermissions === true,
-    connections: (Array.isArray(saved.connections) ? saved.connections : []).flatMap((c) => parseConnection(c) ?? [])
+    isStartingJobs: saved.isStartingJobs === true,
+    connections: (Array.isArray(saved.connections) ? saved.connections : []).flatMap((c) => parseConnection(c) ?? []),
+    jobs: (Array.isArray(saved.jobs) ? saved.jobs : []).flatMap((j) => parseJobRecord(j) ?? [])
   }
 }
 

@@ -201,11 +201,15 @@ const ENTRIES: Entry[] = [
   { ns: 'slack', method: 'setToken', kind: 'invoke', channel: 'slack:setToken', args: ['t'], payload: { token: 't' } },
   { ns: 'slack', method: 'removeToken', kind: 'invoke', channel: 'slack:removeToken', args: [], payload: undefined },
   { ns: 'slack', method: 'setPermissionAnswers', kind: 'invoke', channel: 'slack:setPermissionAnswers', args: [true], payload: { isOn: true } },
+  { ns: 'slack', method: 'setJobStarts', kind: 'invoke', channel: 'slack:setJobStarts', args: [true], payload: { isOn: true } },
+  { ns: 'slack', method: 'prepareJob', kind: 'invoke', channel: 'slack:prepareJob', args: ['j', ['/r']], payload: { id: 'j', projectPaths: ['/r'] } },
+  { ns: 'slack', method: 'jobOpened', kind: 'invoke', channel: 'slack:jobOpened', args: ['j', true], payload: { id: 'j', isOk: true } },
   { ns: 'slack', method: 'test', kind: 'invoke', channel: 'slack:test', args: [], payload: undefined },
   { ns: 'slack', method: 'connect', kind: 'invoke', channel: 'slack:connect', args: ['p', 'title'], payload: { paneStableId: 'p', title: 'title' } },
   { ns: 'slack', method: 'disconnect', kind: 'invoke', channel: 'slack:disconnect', args: ['p'], payload: { paneStableId: 'p' } },
   { ns: 'slack', method: 'onChanged', kind: 'listen', channel: 'slack:changed', args: [cb] },
   { ns: 'slack', method: 'onFailed', kind: 'listen', channel: 'slack:failed', args: [cb] },
+  { ns: 'slack', method: 'onJobStart', kind: 'listen', channel: 'slack:jobStart', args: [cb] },
 
   // ── ios ──
   { ns: 'ios', method: 'worktreeScript', kind: 'invoke', channel: 'iosWorktree:scriptPath', args: [], payload: undefined },

@@ -5,6 +5,7 @@ import store, {
   loadSlackSettings,
   removeSlackToken,
   saveSlackSettings,
+  setJobStarts,
   setPermissionAnswers,
   testSlackSettings
 } from './slack-settings.store'
@@ -17,20 +18,27 @@ class SlackSettingsPanel extends Component {
   ownerInput: HTMLInputElement | null = null
 
   permissionsInput: HTMLInputElement | null = null
+  jobsInput: HTMLInputElement | null = null
 
-  // The box shows what is stored, not what was clicked.
-  private syncPermissions(): void {
+  // The boxes show what is stored, not what was clicked.
+  private syncSwitches(): void {
     if (this.permissionsInput) this.permissionsInput.checked = store.isAnsweringPermissions
+    if (this.jobsInput) this.jobsInput.checked = store.isStartingJobs
   }
 
   private togglePermissions = async (): Promise<void> => {
     await setPermissionAnswers(this.permissionsInput?.checked ?? false)
-    this.syncPermissions()
+    this.syncSwitches()
+  }
+
+  private toggleJobs = async (): Promise<void> => {
+    await setJobStarts(this.jobsInput?.checked ?? false)
+    this.syncSwitches()
   }
 
   private removeToken = async (): Promise<void> => {
     await removeSlackToken()
-    this.syncPermissions()
+    this.syncSwitches()
   }
 
   // Keystrokes inside a field must not reach the app's global keybindings.
@@ -42,7 +50,7 @@ class SlackSettingsPanel extends Component {
     const { channelId, ownerId } = await loadSlackSettings()
     if (this.channelInput) this.channelInput.value = channelId
     if (this.ownerInput) this.ownerInput.value = ownerId
-    this.syncPermissions()
+    this.syncSwitches()
   }
 
   private save = async (): Promise<boolean> => {
@@ -99,6 +107,19 @@ class SlackSettingsPanel extends Component {
           </label>
           <span class="slack-settings-hint slack-settings-permissions-warning">{copy.permissionsWarning}</span>
           <span class="slack-settings-hint">{copy.permissionsHint}</span>
+        </div>
+        <div class="slack-settings-field">
+          <label class="slack-settings-jobs">
+            <input
+              type="checkbox"
+              class="slack-settings-jobs-input"
+              ref={this.jobsInput}
+              disabled={store.busy || (!store.hasToken && !store.isStartingJobs)}
+              onChange={() => void this.toggleJobs()}
+            />
+            <span>{copy.jobs}</span>
+          </label>
+          <span class="slack-settings-hint slack-settings-jobs-warning">{copy.jobsWarning}</span>
         </div>
         <div class="slack-settings-actions">
           <button class="slack-settings-button slack-settings-save" disabled={store.busy} onClick={() => void this.save()}>

@@ -96,6 +96,7 @@ class World {
       isInteractive: () => true,
       waitingSince: () => this.waitingAt,
       isShuttingDown: () => false,
+      jobs: { writePrompt: () => '', removePrompt: () => {}, removeOtherPrompts: () => {}, open: () => {}, place: async () => 'unknown_repo' },
       onChange: () => {},
       onFailure: () => {},
       now: () => this.clock,
