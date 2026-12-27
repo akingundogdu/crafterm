@@ -4,6 +4,7 @@ import { persistence, serializeLayout, recordCommand } from '@repositories/persi
 import { settings, state, notifications, commandHistory, docs, panes, poppedOut } from '@views/state/state'
 import { bookmarks, setBookmarks } from '@models/bookmark'
 import { pmTicketAttempts, setPmTicketAttempts } from '@models/pm-ticket-attempt'
+import { makeFolder } from '@views/tree/tree'
 import type { LayoutNode, Pane, TabNode } from '@views/types/types'
 import type { SavedNode } from '@repositories/state.types'
 
@@ -36,6 +37,14 @@ describe('serialize / persist', () => {
     expect(payload.schemaVersion).toBe(4)
     expect(payload.tree).toEqual([])
     expect(payload.bookmarks).toEqual(bookmarks)
+  })
+
+  it('keeps the mark of a Slack folder, and gives none to other folders', () => {
+    state.tree = [{ ...makeFolder('f1', 'Bot'), slackProjectId: 'p1' }, makeFolder('f2', 'Slack')]
+    persistence.flush()
+    const [marked, other] = saveState.mock.calls[0][1].tree
+    expect(marked).toMatchObject({ kind: 'folder', name: 'Bot', slackProjectId: 'p1' })
+    expect(other).not.toHaveProperty('slackProjectId')
   })
 
   it('keeps the unfinished PM ticket attempts', () => {

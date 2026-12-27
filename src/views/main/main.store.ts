@@ -819,7 +819,7 @@ async function restorePages(
   return { pages, activePageId: pages[savedActivePageIndex(n, pages.length)].id }
 }
 
-async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promise<SidebarNode[]> {
+export async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promise<SidebarNode[]> {
   const out: SidebarNode[] = []
   for (const n of nodes) {
     if (n.kind === 'tab') {
@@ -917,6 +917,7 @@ async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promi
         feature: n.feature,
         worktreeContainer: n.worktreeContainer,
         worktreePath: n.worktreePath,
+        slackProjectId: typeof n.slackProjectId === 'string' ? n.slackProjectId : undefined,
         startup: n.startup,
         env: n.env,
         shell: n.shell

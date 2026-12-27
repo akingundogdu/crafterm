@@ -288,6 +288,7 @@ export interface FolderNode {
   // its absolute path (the stable match key). Only marked nodes are auto-managed.
   worktreeContainer?: boolean // the auto "worktrees" container folder under a project
   worktreePath?: string // this folder is a worktree at this absolute path
+  slackProjectId?: string // the auto "Slack" folder of the project with this id (slack-folder.ts)
   // per-folder defaults applied to terminals opened inside this folder
   startup?: string // command run on open
   env?: string // raw "KEY=VALUE" lines

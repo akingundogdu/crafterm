@@ -4,6 +4,7 @@ import { settings, state } from '@views/state/spine'
 import { findWorkStatus, resolveWorkStatuses } from '@views/work-status/work-status'
 import { slackService } from '@services'
 import { norm } from '@services/domain/worktree-path'
+import { moveToSlackFolder } from '@services/worktrees'
 import type { SlackJobStart } from '@services/slack/slack.types'
 
 // The work status of a session whose job names none.
@@ -38,6 +39,10 @@ export async function onSlackJobStart({ id, branch, title, paneStableId, promptF
       paneStableId,
       isBackground: () => true,
       isNewOnly: true,
+      onWorktreeNode: (node) => {
+        const isMoved = moveToSlackFolder(project, node)
+        console.info(`[slack] job ${id} worktree ${isMoved ? 'in the Slack folder' : 'left where it was'}`)
+      },
       // Not through changeTabWorkStatus: the action of a status may unload the new session.
       onOpened: ({ tabId }) => {
         if (status) setTabWorkStatus(tabId, status.id)

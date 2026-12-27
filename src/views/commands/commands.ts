@@ -101,7 +101,8 @@ import {
   worktreeForCwd,
   findWorktreeNodeByPath,
   worktreeNodeForBranch,
-  reconcileWorktrees
+  reconcileWorktrees,
+  returnSlackWorktrees
 } from '@services/worktrees'
 import { norm } from '@services/domain/worktree-path'
 import {
@@ -1432,6 +1433,7 @@ export function closeTab(tabId: string): void {
 export function deleteFolder(folderId: string): void {
   const r = findById(state.tree, folderId)
   if (!r || r.node.kind !== 'folder') return
+  if (r.node.slackProjectId) returnSlackWorktrees(r.node)
   // move children up into the folder's parent, then remove the (now empty) folder
   r.parent.splice(r.index, 1, ...r.node.children)
   fixActiveAfterChange()
@@ -1926,6 +1928,8 @@ export interface CreateWorktreeOptions extends TabLaunch {
   claude?: boolean
   titleLocked?: boolean
   dailyTaskId?: string
+  // Fired once the new worktree has its sidebar node, before the terminal moves under it.
+  onWorktreeNode?: (node: WorktreeNode) => void
   // Fired once the terminal exists and the chain has been typed — before the
   // worktree itself is confirmed. Lets a caller mark work as started without
   // waiting out the git + setup time.
@@ -2136,6 +2140,7 @@ export async function createWorktreeInTerminal(
     return { worktreePath, nodeId: null, paneId, tabId, existed }
   }
   progress.markStep('materializing', 'done')
+  opts.onWorktreeNode?.(node)
   if (tabId) moveTabUnder(tabId, node.id)
   if (paneId) {
     const p = panes.get(paneId)

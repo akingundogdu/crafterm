@@ -101,6 +101,7 @@ export interface SavedFolder {
   feature?: string // worktree/feature folder marker (the branch name)
   worktreeContainer?: boolean // auto "worktrees" container under a project
   worktreePath?: string // this folder is a worktree at this absolute path
+  slackProjectId?: string // the auto "Slack" folder of the project with this id
   startup?: string
   env?: string
   shell?: string

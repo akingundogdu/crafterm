@@ -5,10 +5,12 @@ const state = vi.hoisted(() => ({ tree: [] as unknown[] }))
 const settings = vi.hoisted(() => ({ workStatuses: undefined as unknown }))
 const createWorktreeInTerminal = vi.hoisted(() => vi.fn())
 const setTabWorkStatus = vi.hoisted(() => vi.fn())
+const moveToSlackFolder = vi.hoisted(() => vi.fn())
 const slackService = vi.hoisted(() => ({ prepareJob: vi.fn(), jobOpened: vi.fn() }))
 vi.mock('@views/state/spine', () => ({ state, settings }))
 vi.mock('@views/commands/commands', () => ({ createWorktreeInTerminal, setTabWorkStatus }))
 vi.mock('@services', () => ({ slackService }))
+vi.mock('@services/worktrees', () => ({ moveToSlackFolder }))
 
 const { onSlackJobStart } = await import('@views/terminal/slack-job')
 
@@ -45,6 +47,8 @@ describe('onSlackJobStart', () => {
       isNewOnly: true
     })
     expect(opts.isBackground()).toBe(true)
+    opts.onWorktreeNode({ id: 'w1' })
+    expect(moveToSlackFolder).toHaveBeenCalledWith(state.tree[1], { id: 'w1' })
     // Claude starts as the owner's settings say.
     expect(opts).not.toHaveProperty('isPlanMode')
     expect(opts).not.toHaveProperty('trailing')
