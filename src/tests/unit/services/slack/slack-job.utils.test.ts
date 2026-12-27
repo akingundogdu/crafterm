@@ -392,6 +392,7 @@ describe('what Claude is told', () => {
   it('says to merge only when the owner did', () => {
     expect(jobPrompt(JOB)).toContain('Never merge it')
     expect(jobPrompt(JOB)).toContain('The owner may ask for the merge later in this session. Only then may it be merged, and only through the /run-finish-work command.')
+    expect(jobPrompt(JOB)).toContain('replaces an earlier "do not merge" of the owner, also one in the words above. Conditions for the merge still hold.')
     expect(jobPrompt({ ...JOB, merges: true })).not.toContain('ask for the merge later')
     expect(jobPrompt({ ...JOB, merges: true })).toContain('/run-finish-work')
     expect(jobPrompt({ ...JOB, merges: true })).not.toContain('Never merge')

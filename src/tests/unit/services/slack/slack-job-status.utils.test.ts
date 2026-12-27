@@ -39,7 +39,16 @@ describe('statusIn', () => {
     ['Review durumunda açılsın', 'review'],
     ['start a new session with status Testing', 'test'],
     ['set the status Review', 'review'],
-    ['  fix it.\n\n\n   status:   Testing\n\n', 'test']
+    ['  fix it.\n\n\n   status:   Testing\n\n', 'test'],
+    ['durumu Urgent olarak ayarla', 'urgent'],
+    ["crafterm'de durumu Urgent olarak işaretle ve ship et", 'urgent'],
+    ['durumu Urgent yap', 'urgent'],
+    ['durumu Urgent yap lütfen', 'urgent'],
+    ['durumu Urgent yapar mısın?', 'urgent'],
+    ['Review durumuna al\nsonra testleri yaz', 'review'],
+    ['put it in status Review', 'review'],
+    ['fix it, then put the session in the Review status', 'review'],
+    ['can you open it in crafterm in status Review?', 'review']
   ])('reads %s', (text, id) => expect(idOf(text)).toBe(id))
 
   it.each([
@@ -62,7 +71,14 @@ describe('statusIn', () => {
     'set status review and open the modal',
     'add a filter for orders in status Review',
     'orders in status Review, add a filter',
-    'kullanıcı durumu Urgent olsun diye bir seçenek ekle'
+    'kullanıcı durumu Urgent olsun diye bir seçenek ekle',
+    'status Review yap butonunu ekle',
+    'Review durumuna al butonu ekle',
+    'durumu Urgent olarak işaretle butonu ekle',
+    'users open tickets in status Review, fix the list',
+    'users open it in status Review, fix the list',
+    'start page shows orders with status Review.',
+    'open tickets in status Review are missing, open tickets in status Review'
   ])('takes no status from %s', (text) => expect(idOf(text)).toBe('none'))
 
   it('takes the longest title', () => {

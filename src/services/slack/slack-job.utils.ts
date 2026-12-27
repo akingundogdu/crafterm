@@ -102,7 +102,7 @@ const NO_MIGRATION_TEXT = 'Without a migration, merge without asking.'
 const NO_MERGE_TEXT =
   'When the work is done, open a pull request and stop there. Never merge it: the owner decides that. This holds even where a rule or a command of the project says to merge.'
 const LATER_MERGE_TEXT =
-  'The owner may ask for the merge later in this session. Only then may it be merged, and only through the /run-finish-work command.'
+  'The owner may ask for the merge later in this session. Only then may it be merged, and only through the /run-finish-work command. Such an explicit request replaces an earlier "do not merge" of the owner, also one in the words above. Conditions for the merge still hold.'
 const CLOSE_TEXT =
   'After the pull request was merged, ask the owner once in this session whether the session should be closed. On a yes ("kapat", "evet") run /crafterm-session-close. Never close it without that answer.'
 

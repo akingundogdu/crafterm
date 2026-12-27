@@ -25,18 +25,28 @@ const STATUS_AFTER =
   "(?:durum(?:u(?:n[dt]?a|yla)?|[dt]a|a)|statu(?:su(?:n[dt]?e|yle)?|de|ye)|status(?:'?(?:u(?:n[dt]?[ae]|yl[ae])?|t[ae]|a|e))?)"
 // What is asked of the session, so that "the status review screen" is about a screen. Only whole
 // forms that ask: "acilan" and "yapilacak" describe something else.
-const NOT_TO = '(?:ac|baslat|calistir|yap|koy|cek|al)ma(?:yin(?:iz)?|sin|z)?|olmasin'
+const NOT_TO = '(?:ac|baslat|calistir|yap|koy|cek|al|ayarla|isaretle)m[ae](?:yin(?:iz)?|sin|z)?|olmasin'
 const OPEN =
   '(?:ac(?:in(?:iz)?|sana|ar|abilir|ilsin)?|basla(?:sin|t(?:in(?:iz)?|sana|ir|abilir|ilsin)?)|calistir(?:in(?:iz)?|sana|ir|abilir|ilsin)?)'
+// These also name things ("the button Review durumuna al"), so they count only where a part of the
+// sentence ends.
+const PUT =
+  "(?:yap(?:ar)?|koy(?:ar)?|cek(?:er)?|al(?:ir)?|ayarla(?:r)?|isaretle(?:r)?)(?=[ *_]*(?:[^\\p{L}\\p{N} *_'/-]|$|(?:and|ve|then|sonra|ama|but|please|lutfen|m[iu]s[iu]n(?:iz)?)(?![\\p{L}\\p{N}])))"
 const VERB =
-  '(?:olsun(?!' + GAP + 'diye)|' + OPEN + '|(?:olarak|ile)' + GAP + '(?:' + OPEN + '|' + NOT_TO + ')|' + NOT_TO +
-  '|yap(?:ar)?|koy(?:ar)?|cek(?:er)?|al(?:ir)?|open|start|run|please|lutfen)'
+  '(?:olsun(?!' + GAP + 'diye)|' + OPEN + '|(?:olarak|ile)' + GAP + '(?:' + OPEN + '|' + NOT_TO + '|' + PUT + ')|' + NOT_TO +
+  '|' + PUT + '|please|lutfen)'
 const THEN = '(?=' + GAP + VERB + '(?![\\p{L}\\p{N}]))'
 const STOP = '[\\s*_]*(?:[.,;:!?\\n\\u{b6})]|$)'
 const LAST = '(?=' + STOP + '|[\\s*_]*(?:and|ve|then|sonra|with)(?![\\p{L}\\p{N}]))'
-// "open it in status X": what is opened takes three words at most, and "orders in status X" alone
-// is a part of the task.
-const OPENED = '(?:open|start|run|launch)(?:' + GAP + "[\\p{L}\\p{N}']+){0,3}" + GAP + '(?:in|with|as|at|under)' + GAP
+// "open it in status X", where a part of the sentence starts and the session is what is opened:
+// "users open tickets in status X" and "start page with status X" are parts of the task.
+const ASKED =
+  "(?<=(?:^|[^\\p{L}\\p{N}\\s*_'/#@-]|\\n|(?<![\\p{L}\\p{N}])(?:and|then|ve|sonra|but|also|please|lutfen|you|crafterm|not|don'?t|never))[\\s*_]*)"
+const SESSION =
+  '(?:' + GAP + '(?:it|this|that|(?:(?:a|the|this|new)' + GAP + '){0,3}(?:session|terminal|tab|task|job|work|one)))?'
+const OPENED =
+  ASKED + '(?:open|start|run|launch|put)' + SESSION + '(?:' + GAP + '(?:directly|now|in' + GAP + 'crafterm))?' +
+  GAP + '(?:in|with|as|at|under)' + GAP
 const SET = '(?:set|use)' + GAP
 const THE = '(?:(?:the|its|a)' + GAP + ')?'
 
