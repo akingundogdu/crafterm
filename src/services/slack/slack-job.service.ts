@@ -141,6 +141,13 @@ export class SlackJobs {
     return this.saved
   }
 
+  // Whether the pane's session is still being started, or its thread still waits for the outcome.
+  isUnfinished(paneStableId: string): boolean {
+    return this.saved.some(
+      (r) => r.paneStableId === paneStableId && (r.owed || r.state === 'accepting' || r.state === 'starting')
+    )
+  }
+
   isActive(): boolean {
     return (this.isOn && this.host.isReady()) || this.runs.size > 0 || this.saved.some((r) => r.owed)
   }

@@ -13,6 +13,7 @@ import {
   notebookService,
   plansService,
   pmTicketService,
+  sessionCloseService,
   dbService,
   dbqService,
   dockerService,
@@ -145,6 +146,10 @@ const ENTRIES: Entry[] = [
   { ns: 'pmTicket', method: 'readLinks', kind: 'invoke', channel: 'pmTicket:readLinks', args: [['s']], payload: { paneStableIds: ['s'] } },
   { ns: 'pmTicket', method: 'onLinkChanged', kind: 'listen', channel: 'pmTicket:linkChanged', args: [cb] },
 
+  // ── sessionClose ──
+  { ns: 'sessionClose', method: 'onClose', kind: 'listen', channel: 'sessionClose:close', args: [cb] },
+  { ns: 'sessionClose', method: 'decide', kind: 'invoke', channel: 'sessionClose:decide', args: [{ paneStableId: 's', otherPaneIds: [], hasOpenWork: false }], payload: { paneStableId: 's', otherPaneIds: [], hasOpenWork: false } },
+
   // ── plans ──
   { ns: 'plans', method: 'list', kind: 'invoke', channel: 'plans:list', args: [], payload: undefined },
   { ns: 'plans', method: 'forBranch', kind: 'invoke', channel: 'plans:forBranch', args: ['cwd', 'b'], payload: { cwd: 'cwd', branch: 'b' } },
@@ -264,6 +269,7 @@ const SERVICES: Record<string, Record<string, (...a: unknown[]) => unknown>> = {
   notebook: notebookService,
   plans: plansService,
   pmTicket: pmTicketService,
+  sessionClose: sessionCloseService,
   db: dbService,
   dbq: dbqService,
   docker: dockerService,

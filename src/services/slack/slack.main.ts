@@ -98,6 +98,19 @@ export class SlackController extends BaseService {
     if (this.service.status().isAnsweringPermissions) this.resumePermissions()
   }
 
+  // For closing a session (session-close.main.ts), which waits for its thread.
+  transcriptOf(paneStableId: string): string | null {
+    return this.service.transcriptOf(paneStableId)
+  }
+
+  isSettled(paneStableId: string): boolean {
+    return this.service.isSettled(paneStableId)
+  }
+
+  sessionClosed(paneStableId: string): void {
+    void this.service.sessionClosed(paneStableId)
+  }
+
   // The switch was left on: open the socket again, and bring the script up to this version.
   private resumePermissions(): void {
     try {

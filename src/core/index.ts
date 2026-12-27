@@ -46,6 +46,7 @@ import { ProfilerController } from '@services/profiler/profiler.main'
 import { StatuslineController } from '@services/statusline/statusline.main'
 import { PmTicketController } from '@services/pm-ticket/pm-ticket.main'
 import { SlackController } from '@services/slack/slack.main'
+import { SessionCloseController } from '@services/session-close/session-close.main'
 import { emit, Channel } from '@services/channels.main'
 import {
   createMainWindow,
@@ -66,6 +67,7 @@ hydrateEnvPath()
 // Every domain IPC service (#11): each is a BaseService whose register() binds its
 // channel handlers. Instantiated once here; setup?() runs before register() and
 // dispose?() on before-quit. Adding a service = one entry in this array.
+const slack = new SlackController()
 const services: BaseService[] = [
   new DbController(), // db:* — Postgres/MySQL/SQLite connect + query
   new DockerController(), // docker:* — containers/images/volumes/networks/compose
@@ -96,7 +98,8 @@ const services: BaseService[] = [
   new ProfilerController(), // profiler:* — performance log for a long session
   new StatuslineController(), // statusline:* — Claude statusline bridge (context usage per pane)
   new PmTicketController(), // pmTicket:* — headless ticket creation + pane → ticket links
-  new SlackController() // slack:* — Claude sessions connected to a Slack thread
+  slack, // slack:* — Claude sessions connected to a Slack thread
+  new SessionCloseController(slack) // sessionClose:* — Claude sessions that ask to be closed
 ]
 for (const service of services) {
   service.setup?.()

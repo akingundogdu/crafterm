@@ -40,6 +40,7 @@ import type {
   StatuslineResult
 } from './statusline/statusline.types'
 import type { PmTicketCreateRequest, PmTicketLink, PmTicketResult } from './pm-ticket/pm-ticket.types'
+import type { SessionCloseDecision, SessionCloseTab } from './session-close/session-close.types'
 import type { NbNode } from './notebook/notebook.types'
 import type { PlanForBranch, PlanScanEntry } from './plans/plans.types'
 import type { DbConfig, DbObjects, DbColumns, DbResult } from './db/db.types'
@@ -183,6 +184,10 @@ export const Channel = {
     WriteLink: 'pmTicket:writeLink',
     ReadLinks: 'pmTicket:readLinks',
     LinkChanged: 'pmTicket:linkChanged'
+  },
+  SessionClose: {
+    Close: 'sessionClose:close',
+    Decide: 'sessionClose:decide'
   },
   Slack: {
     Status: 'slack:status',
@@ -448,6 +453,10 @@ export const channels = {
   [Channel.PmTicket.ReadLinks]: rpc<{ paneStableIds: string[] }, Record<string, PmTicketLink>>(),
   // `link` is null when the file was removed or no longer holds a valid link.
   [Channel.PmTicket.LinkChanged]: evt<{ paneStableId: string; link: PmTicketLink | null }>(),
+
+  // ── sessionClose (a Claude session that asked to be closed) ──
+  [Channel.SessionClose.Close]: evt<{ paneStableId: string }>(),
+  [Channel.SessionClose.Decide]: rpc<SessionCloseTab, SessionCloseDecision>(),
 
   // ── notebook ──
   [Channel.Notebook.Tree]: rpc<void, NbNode[]>(),

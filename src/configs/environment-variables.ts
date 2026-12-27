@@ -32,6 +32,8 @@ export const ENV_NAMES = {
   WaitingDir: 'CRAFTERM_WAITING_DIR',
   // Dir where each pane's PM ticket link is kept (keyed by CRAFTERM_PANE_ID).
   PmTicketDir: 'CRAFTERM_PM_TICKET_DIR',
+  // Dir where a Claude session asks to be closed, with a file named after its own pane.
+  SessionCloseDir: 'CRAFTERM_SESSION_CLOSE_DIR',
   // Dir where the statusline bridge stores each pane's latest Claude statusline JSON (keyed by CRAFTERM_PANE_ID).
   CtxDir: 'CRAFTERM_CTX_DIR',
   // Unix socket on which the permission hook asks main for a decision (see slack-permission-socket.service.ts).

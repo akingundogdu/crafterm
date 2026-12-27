@@ -1,0 +1,80 @@
+import {
+  applyEntry,
+  newTranscriptState,
+  parseEntry,
+  type TranscriptEntry
+} from '@services/slack/slack-transcript.utils'
+
+// Pure rules of closing a session: which request file counts, and what the transcript says
+// about the turn that wrote it.
+
+export const REQUEST_VALID_S = 10 * 60
+const CLOCK_SLACK_S = 60
+export const REQUEST_BYTES_MAX = 200
+const VERSION = 1
+// The end of a turn is written in several lines, and not every version of Claude Code writes
+// the last of them. After this long without another line the text of the answer is enough.
+const QUIET_MS = 15_000
+
+// Whether a file holds a request of this moment: {"v":1,"at":<unix seconds>} and nothing else.
+export function isRequest(text: string, now: number): boolean {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return false
+  }
+  if (typeof raw !== 'object' || raw === null || Object.keys(raw).sort().join() !== 'at,v') return false
+  const { v, at }: { v?: unknown; at?: unknown } = raw
+  if (v !== VERSION || typeof at !== 'number' || !Number.isSafeInteger(at)) return false
+  const age = now / 1000 - at
+  return age <= REQUEST_VALID_S && age >= -CLOCK_SLACK_S
+}
+
+export type TurnAfter = 'running' | 'over' | 'new_prompt' | 'interrupted'
+
+const NOTIFICATION = /^\s*<task-notification>/
+
+// Something the user sent: a prompt, one put in the queue, or a "/" or "!" command.
+function isFromUser(entry: TranscriptEntry): boolean {
+  if (entry.kind === 'user') return entry.isTyped || entry.queuedText !== null || entry.isOutput
+  if (entry.kind === 'queue') return !NOTIFICATION.test(entry.text)
+  return entry.kind === 'note' && entry.isOutput
+}
+
+const QUEUE_STEP = /"type":"queue-operation","operation":"(enqueue|dequeue|remove|popAll)"/
+
+// How a line changes the number of queued prompts.
+function queueStep(line: string): number {
+  const operation = line.startsWith('{"type":"queue-operation"') ? QUEUE_STEP.exec(line)?.[1] : undefined
+  if (!operation) return 0
+  if (operation === 'popAll') return -Infinity
+  return operation === 'enqueue' ? 1 : -1
+}
+
+// What became of the turn that asked at `since`, from the end of the transcript. The waiting
+// mark alone proves nothing, because a permission prompt sets it too; here it only confirms.
+export function turnAfter(transcript: string, since: number, now: number, waitingAt: number | null): TurnAfter {
+  const state = newTranscriptState()
+  let queued = 0
+  for (const line of transcript.split('\n')) {
+    queued = Math.max(0, queued + queueStep(line))
+    const entry = line && parseEntry(line)
+    if (!entry) continue
+    if (entry.at > since) {
+      if (entry.kind === 'user' && entry.isInterrupt) return 'interrupted'
+      if (isFromUser(entry)) return 'new_prompt'
+    }
+    applyEntry(state, entry)
+  }
+  // The result of the call that wrote the request comes after it, and so does Claude's answer.
+  if (state.pending.size || state.lastAt < since) return 'running'
+  const isMarked = (waitingAt ?? 0) >= state.lastAt
+  const isQuiet = now - state.lastAt >= QUIET_MS
+  // A prompt that was queued before the request is sent as soon as the turn ends.
+  if (queued > 0 && !isQuiet) return 'running'
+  const idleSince = state.idle.at(-1)
+  const isIdle = idleSince?.to === Infinity && idleSince.from >= since
+  if (state.isWaiting) return isIdle || isMarked || isQuiet ? 'over' : 'running'
+  return isMarked && isQuiet ? 'over' : 'running'
+}

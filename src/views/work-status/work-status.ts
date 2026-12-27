@@ -60,6 +60,17 @@ export function findWorkStatus(statuses: WorkStatus[], id: string): WorkStatus |
   return statuses.find((s) => s.id === id)
 }
 
+// How a status for finished work may be called, as foldTitle writes it.
+const DONE_TITLES = ['done', 'bitti', 'tamamlandi']
+
+const foldTitle = (title: string): string =>
+  title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\p{M}/gu, '').replace(/ı/g, 'i').trim()
+
+// The status for finished work. None is built in, so it is known by its title.
+export function findDoneStatus(statuses: WorkStatus[]): WorkStatus | undefined {
+  return statuses.find((s) => DONE_TITLES.includes(foldTitle(s.title)))
+}
+
 // The action a status runs when a terminal is moved to it by hand, or null.
 export function workStatusActionFor(statuses: WorkStatus[], id: string): WorkStatusAction | null {
   return findWorkStatus(statuses, id)?.action ?? null

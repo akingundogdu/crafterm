@@ -97,9 +97,14 @@ const MERGE_TEXT =
 const CONDITION_TEXT =
   "Before the merge, read all of the owner's words above again yourself. When they tie the merge to a condition that you cannot check, forbid it, or are unclear about it, do not merge: ask in this session and wait for the answer."
 const MIGRATION_TEXT =
-  "If the pull request contains a database migration, ask the owner once before the merge, also when that command would merge by itself. Ask in this session: it reaches the Slack thread. Say in one or two sentences whether the migration only creates new tables or changes existing ones, and which. Merge only after the owner's yes. Without a migration, merge without asking."
+  "If the pull request contains a database migration, ask the owner once before the merge, also when that command would merge by itself. Ask in this session: it reaches the Slack thread. Say in one or two sentences whether the migration only creates new tables or changes existing ones, and which. Merge only after the owner's yes."
+const NO_MIGRATION_TEXT = 'Without a migration, merge without asking.'
 const NO_MERGE_TEXT =
   'When the work is done, open a pull request and stop there. Never merge it: the owner decides that. This holds even where a rule or a command of the project says to merge.'
+const LATER_MERGE_TEXT =
+  'The owner may ask for the merge later in this session. Only then may it be merged, and only through the /run-finish-work command.'
+const CLOSE_TEXT =
+  'After the pull request was merged, ask the owner once in this session whether the session should be closed. On a yes ("kapat", "evet") run /crafterm-session-close. Never close it without that answer.'
 
 // What Claude is started with. The owner's texts are enclosed in marks with a random part: no
 // text can contain them, and so none can end the enclosure.
@@ -136,7 +141,8 @@ export function jobPrompt(job: SlackJob, boundary = randomBytes(16).toString('he
       '- Do the task in this worktree, on the branch that is checked out. The names of the branch and the folder are labels and say nothing about the task.',
       '- Follow CLAUDE.md.',
       '- When something is unclear, ask in this session. The owner reads it in Slack and answers from there.',
-      ...(job.merges ? [`- ${MERGE_TEXT}`, `- ${CONDITION_TEXT}`, `- ${MIGRATION_TEXT}`] : [`- ${NO_MERGE_TEXT}`]),
+      ...(job.merges ? [`- ${MERGE_TEXT}`, `- ${CONDITION_TEXT}`, `- ${MIGRATION_TEXT} ${NO_MIGRATION_TEXT}`] : [`- ${NO_MERGE_TEXT}`, `- ${LATER_MERGE_TEXT}`, `- ${MIGRATION_TEXT}`]),
+      `- ${CLOSE_TEXT}`,
       '- Finish with a report in Turkish that contains the link of the pull request.'
     ].join('\n')
   )

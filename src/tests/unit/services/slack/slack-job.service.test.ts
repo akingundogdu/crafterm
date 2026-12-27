@@ -593,7 +593,7 @@ describe('what the owner has to say themselves', () => {
     world.onPlace = () => void answer(source, 'bekle, merge etme')
     expect(await world.open()).toEqual(PLACE)
     expect(world.prompts.get(paneStableId)).toContain('Never merge it')
-    expect(world.prompts.get(paneStableId)).not.toContain('/run-finish-work')
+    expect(world.prompts.get(paneStableId)).not.toContain('When the work is done, go through the /run-finish-work command')
     await world.rounds()
     expect(world.statuses(ts).at(-1)).toEqual({ state: 'started', merges: false })
   })
@@ -834,6 +834,19 @@ describe('once and only once', () => {
     expect(await world.service.prepareJob('job-1', [])).toEqual(PLACE)
     expect(await world.service.prepareJob('job-1', [])).toBeNull()
     expect(await world.service.prepareJob('unknown', [])).toBeNull()
+  })
+})
+
+describe('a job whose session wants to be closed', () => {
+  it('is unfinished until the thread knows that the session runs', async () => {
+    world.job(world.ask())
+    await world.rounds()
+    const pane = world.starts[0].paneStableId
+    expect(world.service.isSettled(pane)).toBe(false)
+    await world.open()
+    await world.rounds(3)
+    expect(world.saved().jobs[0]).toMatchObject({ state: 'running', owed: null })
+    expect(world.service.isSettled(pane)).toBe(true)
   })
 })
 
