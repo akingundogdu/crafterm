@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { asksToMerge, mergesBy, takesMergeBack } from '@services/slack/slack-job-merge.utils'
+import { asksToMerge, mergesBy } from '@services/slack/slack-job-merge.utils'
 import { namesCrafterm } from '@services/slack/slack-job-text.utils'
 import { acceptedText, branchFor, isPermalink, jobPrompt, ownWords, parseJob, referencesIn } from '@services/slack/slack-job.utils'
 import type { SlackJob } from '@services/slack/slack.types'
@@ -246,30 +246,6 @@ describe('asksToMerge', () => {
   })
 })
 
-describe('takesMergeBack', () => {
-  it.each([
-    ['merge etme, önce ben bakacağım'],
-    ["don't merge it"],
-    ['merge et'],
-    ['PR açık kalsın'],
-    ['leave the pull request open'],
-    ['dur'],
-    ['bekle biraz'],
-    ['wait'],
-    ['stop'],
-    ['önce bana göster'],
-    ['bir bakayım'],
-    ['let me look first'],
-    ['"ship it" demedim']
-  ])('yes: %s', (text) => {
-    expect(takesMergeBack(text)).toBe(true)
-  })
-
-  it.each([['it began yesterday'], ['iOS 18 kullanıyorlar'], ['teşekkürler'], ['login sayfasında oluyor']])('no: %s', (text) => {
-    expect(takesMergeBack(text)).toBe(false)
-  })
-})
-
 describe('namesCrafterm', () => {
   it.each([['crafterm: fix it'], ["Crafterm'de yap"], ['CRAFTERM’DE yap'], ['craftermde yap'], ["crafterm'ın içinde yap"], ['do it in Crafterm.'], ['(crafterm)'], ['Ekran açılmıyor, crafterm’de düzelt'], ["crafterm'de düzelt ama merge etme"], ["crafterm'de düzelt ve merge etme"], ["fix it in crafterm and don't merge"], ['fix it in crafterm this time'], ["crafterm'de ödeme hatasını düzelt"], ['Why is it red? Fix it in crafterm.'], ["crafterm'de düzeltir misin?"], ["şunu crafterm'de yapar mısın"], ["crafterm'de düzeltebilir misin lütfen?"], ["login açılmıyor, crafterm'de düzeltir misiniz?"], ["crafterm'de inceleyip, düzeltir misin?"], ["can you fix this in crafterm?"], ["could you please fix the login in crafterm?"], ["Would you fix this in crafterm"]])(
     'yes: %s',
@@ -383,6 +359,7 @@ describe('what Claude is told', () => {
     title: 't',
     merges: false,
     ownerContext: [],
+    ownerLater: [],
     references: [],
     permalink: null
   }
@@ -403,6 +380,13 @@ describe('what Claude is told', () => {
     const prompt = jobPrompt(JOB)
     expect(prompt).not.toContain('you-may-merge')
     expect(prompt).not.toContain('job-1')
+  })
+
+  it('tells apart what the owner wrote before the task and after it', () => {
+    const prompt = jobPrompt({ ...JOB, ownerContext: ['it began yesterday'], ownerLater: ['only on iOS'] }, 'f00')
+    expect(prompt).toMatch(/thread before\. It is background[^\n]*\n<background-f00>\nit began yesterday\n<\/background-f00>/)
+    expect(prompt).toMatch(/newer than the task and may correct it[^\n]*\n<later-f00>\nonly on iOS\n<\/later-f00>/)
+    expect(jobPrompt(JOB)).not.toContain('newer than the task')
   })
 
   it('says to merge only when the owner did', () => {

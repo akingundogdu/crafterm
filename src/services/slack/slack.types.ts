@@ -110,7 +110,8 @@ export interface SlackJob extends SlackJobPointer {
   title: string
   branch: string // named by Crafterm
   merges: boolean // the owner's text asks to merge; otherwise the work stops at the pull request
-  ownerContext: string[] // the owner's other messages in the thread
+  ownerContext: string[] // what the owner wrote in the thread before the source
+  ownerLater: string[] // and after it, without the confirming message
   references: string[] // keys of Sentry issues and tickets that the thread names
   permalink: string | null
 }

@@ -1,5 +1,5 @@
 import { SlackError, type SlackApi } from './slack-api.service'
-import { mergesBy, takesMergeBack } from './slack-job-merge.utils'
+import { mergesBy } from './slack-job-merge.utils'
 import { namesCrafterm } from './slack-job-text.utils'
 import { branchFor, isPermalink, mentions, ownWords, referencesIn } from './slack-job.utils'
 import { isNewerTs, oneLine } from './slack-text.utils'
@@ -68,7 +68,7 @@ export function sourceKeysOf(pointer: SlackJobPointer): string[] {
 
 // Turns a pointer into a job by reading the owner's messages in Slack. Everything Claude is told
 // comes from here: the text of that message and of the confirming one, the owner's other messages
-// in the thread, and of everybody else only keys of our own projects.
+// in the thread before and after it, and of everybody else only keys of our own projects.
 export async function readJob(api: SlackApi, pointer: SlackJobPointer, reader: SlackJobReader): Promise<SlackJob | SlackJobReason> {
   const { jobTs, ownerId, botUserId } = reader
   const { channel, ts } = pointer.source
@@ -90,7 +90,16 @@ export async function readJob(api: SlackApi, pointer: SlackJobPointer, reader: S
   if (confirm && !(isForBot(confirm) && namesCrafterm(confirmation?.request ?? ''))) return 'malformed'
 
   const thread = await readable(api.thread(channel, threadOf(pointer)))
+  if (confirmAt) {
+    if (!thread) return 'source_unreadable'
+    // A yes belongs to what the owner wrote right before it, and not to an older task.
+    const isBetween = (m: SlackSourceMessage): boolean => m.user === ownerId && isNewerTs(m.ts, ts) && isNewerTs(confirmAt.ts, m.ts)
+    if (thread.some(isBetween)) return 'malformed'
+  }
   const others = (thread ?? []).filter((m) => m.ts !== ts && m.ts !== confirmAt?.ts && isNewerTs(jobTs, m.ts))
+  const own = others.filter((m) => isWrittenBy(m, ownerId))
+  const wordsOf = (messages: SlackSourceMessage[]): string[] => newest(messages.map((m) => ownWords(m.text, botUserId)))
+  const asksToMerge = mergesBy(request, confirmation && confirmation.request)
   const permalink = await readable(api.permalink(channel, ts))
   return {
     ...pointer,
@@ -100,8 +109,9 @@ export async function readJob(api: SlackApi, pointer: SlackJobPointer, reader: S
     confirmation,
     title: oneLine(request, TITLE_MAX),
     branch: branchFor(request),
-    merges: mergesBy(request, confirmation && confirmation.request) && !isTakenBack(thread, pointer, ownerId),
-    ownerContext: newest(others.filter((m) => isWrittenBy(m, ownerId)).map((m) => ownWords(m.text, botUserId))),
+    merges: asksToMerge && !(await hasWrittenSince(api, pointer, reader, thread)),
+    ownerContext: wordsOf(own.filter((m) => !isNewerTs(m.ts, ts))),
+    ownerLater: wordsOf(own.filter((m) => isNewerTs(m.ts, ts))),
     references: referencesIn(others.flatMap((m) => m.texts)),
     permalink: permalink && isPermalink(permalink) ? permalink : null
   }
@@ -110,17 +120,28 @@ export async function readJob(api: SlackApi, pointer: SlackJobPointer, reader: S
 // The thread of the source, which may be its first message.
 const threadOf = ({ source }: SlackJobPointer): string => source.threadTs ?? source.ts
 
-// Whether the owner wrote something after the request that speaks against a merge. A thread that
-// cannot be read may hold such a message.
-function isTakenBack(thread: SlackSourceMessage[] | null, { source, confirmTs }: SlackJobPointer, ownerId: string): boolean {
-  if (!thread) return true
-  const isLater = (m: SlackSourceMessage): boolean => m.user === ownerId && m.ts !== confirmTs && isNewerTs(m.ts, source.ts)
-  return thread.some((m) => isLater(m) && takesMergeBack(m.text))
+// Whether the owner wrote anything to the bot after the request, whatever it says: in its thread,
+// and for a request outside of a thread also in the conversation itself. What cannot be read may
+// hold such a message.
+async function hasWrittenSince(
+  api: SlackApi,
+  { source, confirmTs }: SlackJobPointer,
+  { ownerId, botUserId }: SlackJobReader,
+  thread: SlackSourceMessage[] | null
+): Promise<boolean> {
+  const { channel, ts, threadTs } = source
+  const isLater = (m: SlackSourceMessage): boolean => m.user === ownerId && m.ts !== confirmTs && isNewerTs(m.ts, ts)
+  if (!thread || thread.some(isLater)) return true
+  if (threadTs !== null && threadTs !== ts) return false
+  const conversation = await readable(api.conversation(channel, ts))
+  return !conversation || conversation.some((m) => isLater(m) && (channel.startsWith('D') || mentions(m.text, botUserId)))
 }
 
-// Whether the job may still merge by what the thread says now.
-export async function mayStillMerge(api: SlackApi, job: SlackJob): Promise<boolean> {
-  return job.merges && !isTakenBack(await readable(api.thread(job.source.channel, threadOf(job))), job, job.ownerId)
+// Whether the job may still merge by what the owner has written until now.
+export async function mayStillMerge(api: SlackApi, job: SlackJob, reader: SlackJobReader): Promise<boolean> {
+  if (!job.merges) return false
+  const thread = await readable(api.thread(job.source.channel, threadOf(job)))
+  return !(await hasWrittenSince(api, job, reader, thread))
 }
 
 // Whether the owner's messages still stand there as they were read. Deleting or editing one is

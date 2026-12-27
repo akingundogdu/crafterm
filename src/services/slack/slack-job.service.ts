@@ -405,7 +405,7 @@ export class SlackJobs {
       return null
     }
     const isSame = await this.isStillAsked(run).catch(() => false)
-    const isMerging = isSame && (await mayStillMerge(this.host.api, run.job).catch(() => false))
+    const isMerging = isSame && (await this.isStillMerging(run).catch(() => false))
     if (this.host.isQuitting() || this.runs.get(id) !== run || this.stopIfRevoked(run)) return null
     if (this.isExpired(run.job) || !isSame) {
       this.fail(run, isSame ? 'expired' : 'source_unreadable')
@@ -417,7 +417,7 @@ export class SlackJobs {
     return place
   }
 
-  // The owner took the merge back meanwhile: Claude gets a prompt without it.
+  // The owner wrote something else meanwhile: Claude gets a prompt without it.
   private forbidMerge(run: Run): boolean {
     const { record } = run
     run.job = { ...run.job, merges: false }
@@ -435,9 +435,16 @@ export class SlackJobs {
   }
 
   // The owner may have deleted or changed the message since then.
-  private async isStillAsked({ job, record }: Run): Promise<boolean> {
-    const reader: SlackJobReader = { jobTs: record.ts, ownerId: job.ownerId, botUserId: await this.host.botId() }
-    return isUnchanged(this.host.api, job, reader)
+  private async isStillAsked(run: Run): Promise<boolean> {
+    return isUnchanged(this.host.api, run.job, await this.readerOf(run))
+  }
+
+  private async isStillMerging(run: Run): Promise<boolean> {
+    return mayStillMerge(this.host.api, run.job, await this.readerOf(run))
+  }
+
+  private async readerOf({ job, record }: Run): Promise<SlackJobReader> {
+    return { jobTs: record.ts, ownerId: job.ownerId, botUserId: await this.host.botId() }
   }
 
   // The settings may have changed since the job was read.

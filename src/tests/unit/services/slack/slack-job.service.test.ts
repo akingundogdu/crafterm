@@ -489,7 +489,7 @@ describe('what the owner has to say themselves', () => {
 
   const merging = `<@${BOT}> fix the login in crafterm and ship it`
 
-  it.each([['merge etme, önce ben bakacağım'], ['PR açık kalsın'], ['dur']])('does not merge after a later message: %s', async (text) => {
+  it.each([['merge etme, önce ben bakacağım'], ['boşver, gerek kalmadı'], ['teşekkürler']])('does not merge after any later message: %s', async (text) => {
     const source = world.ask(merging)
     answer(source, text)
     const ts = world.job(source)
@@ -500,16 +500,88 @@ describe('what the owner has to say themselves', () => {
     expect(world.allPrompts.at(-1)).toContain('Never merge it')
   })
 
-  it('goes by what the owner wrote last, not by others or by earlier messages', async () => {
+  it('still merges after messages of others and earlier ones of the owner', async () => {
     const root = world.ask('do not merge yet')
     const source = world.ask(merging, { thread_ts: root.ts })
-    answer(source, 'it began yesterday')
     answer(source, 'do not merge', { user: OTHER })
     const ts = world.job(source)
     await world.rounds()
     await world.open()
     await world.rounds()
     expect(world.statuses(ts).at(-1)).toEqual({ state: 'started', merges: true })
+  })
+
+  // How a job ends whose owner wrote something else, before the job or right before the start.
+  const mergesAfter = async (source: RawMessage, write: () => unknown, isLate: boolean): Promise<unknown> => {
+    if (isLate) world.onPlace = () => void write()
+    else write()
+    const ts = world.job(source)
+    await world.rounds()
+    await world.open()
+    await world.rounds()
+    return world.statuses(ts).at(-1)
+  }
+  const DIRECT = { channel: 'D0DIRECT01' }
+
+  it.each([[false], [true]])('does not merge after a later message outside of the thread (right before the start: %s)', async (isLate) => {
+    const direct = world.ask(merging, DIRECT)
+    expect(await mergesAfter(direct, () => world.ask('boşver', DIRECT), isLate)).toEqual({ state: 'started', merges: false })
+    expect(world.allPrompts.at(-1)).toContain('Never merge it')
+  })
+
+  it.each([[false], [true]])('does so in a channel when the message is for the bot (right before the start: %s)', async (isLate) => {
+    const write = (): unknown => world.ask(`<@${BOT}> boşver`)
+    expect(await mergesAfter(world.ask(merging), write, isLate)).toEqual({ state: 'started', merges: false })
+  })
+
+  it('still merges when the owner talks to others in the channel, or others to the bot', async () => {
+    const write = (): void => {
+      world.ask('good morning')
+      world.ask(`<@${BOT}> merge etme`, { user: OTHER })
+    }
+    expect(await mergesAfter(world.ask(merging), write, false)).toEqual({ state: 'started', merges: true })
+  })
+
+  it('looks only at the thread when the request stands in one', async () => {
+    const root = world.ask('root', { user: OTHER })
+    const source = world.ask(merging, { thread_ts: root.ts })
+    expect(await mergesAfter(source, () => world.ask(`<@${BOT}> MRR?`), false)).toEqual({ state: 'started', merges: true })
+  })
+
+  it('does not merge when the conversation cannot be read again', async () => {
+    const ts = world.job(world.ask(merging))
+    await world.rounds()
+    vi.spyOn(SlackApi.prototype, 'conversation').mockRejectedValue(new SlackError('network'))
+    expect(await world.open()).toEqual(PLACE)
+    await world.rounds()
+    expect(world.statuses(ts).at(-1)).toEqual({ state: 'started', merges: false })
+  })
+
+  it('ties a confirmation to nothing but the message right before it', async () => {
+    const source = world.ask(`<@${BOT}> delete the login module`)
+    answer(source, 'the one above is wrong, fix the typo')
+    const ts = world.job(source, { confirm_ts: answer(source, `<@${BOT}> crafterm'de yap ve merge et`).ts })
+    await world.rounds(2)
+    expect(world.statuses(ts)).toEqual([failed('malformed')])
+    expect(isNothingStarted()).toBe(true)
+  })
+
+  it('lets others write between the two', async () => {
+    const source = world.ask(unnamed)
+    answer(source, 'crafterm or cloud?', { user: BOT, bot_id: 'B1' })
+    answer(source, 'cloud!', { user: OTHER })
+    const ts = world.job(source, { confirm_ts: answer(source).ts })
+    await world.rounds()
+    expect(world.statuses(ts)).toEqual([{ state: 'accepted' }])
+  })
+
+  it('gives Claude what the owner wrote afterwards as newer than the task', async () => {
+    const root = world.ask('it began yesterday')
+    const source = world.ask(undefined, { thread_ts: root.ts })
+    answer(source, 'only on iOS')
+    world.job(source)
+    await world.rounds()
+    expect(world.allPrompts[0]).toMatch(/It is background[^]*it began yesterday[^]*newer than the task[^]*only on iOS/)
   })
 
   it('reads the thread again right before the start, and gives Claude a prompt without the merge', async () => {
@@ -543,8 +615,8 @@ describe('what the owner has to say themselves', () => {
     expect(world.statuses(early)).toEqual([failed('malformed')])
 
     const first = world.ask(unnamed, { thread_ts: root.ts })
-    const second = world.ask(unnamed, { thread_ts: root.ts })
     const confirm = answer(first)
+    const second = world.ask(unnamed, { thread_ts: root.ts })
     world.job(first, { id: 'b', confirm_ts: confirm.ts })
     await world.rounds(2)
     const again = world.job(second, { id: 'c', confirm_ts: confirm.ts })

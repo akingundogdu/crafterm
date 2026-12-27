@@ -191,6 +191,12 @@ export class SlackApi {
     return raw.flatMap((m) => toSourceMessage(m) ?? [])
   }
 
+  // The conversation's own messages after `oldest`, as they are now.
+  async conversation(channel: string, oldest: string): Promise<SlackSourceMessage[]> {
+    const raw = await this.messages('conversations.history', { channel, oldest, limit: String(SEARCH_PAGE_SIZE) })
+    return raw.flatMap((m) => toSourceMessage(m) ?? [])
+  }
+
   async permalink(channel: string, ts: string): Promise<string | null> {
     const { permalink } = await this.call('chat.getPermalink', { channel, message_ts: ts })
     return typeof permalink === 'string' ? permalink : null

@@ -33,7 +33,6 @@ const TURKISH_DESCRIBES = /m(?:[ae](?:z|di\p{L}{0,3}|mis\p{L}{0,3})|[iu]yor\p{L}
 // They do not when they forbid ("do not", "no tricks")...
 const FORBIDS = /^ ?(?:not|no|never)(?: |$)|(?:^| )(?:do|must|should|shall|may|to) (?:not|never)(?: |$)/
 // ...or are about merging, or about work that is not ready for it.
-const SHIPPING = /^(?:ship|merg|releas|deploy|publish|yayin|canliya|pull$)/
 const ABOUT_MERGING =
   /^(?:ship|merg|releas|deploy|publish|yayin|canli|pull|hazir|bitme|tamamlan)|^(?:live|main|prod(?:a|da|uction)?|pr|ready|done|finished)$/
 // "gecerse", "gecince", "gectiginde", and "demodan sonra".
@@ -119,21 +118,6 @@ export function asksToMerge(text: string): boolean {
   if ((own.replace(MERGED_THING, ' ').match(MERGE_WORDS) ?? []).length !== 1) return false
   // The only time a request may name is the end of the work itself.
   return !isDoubtful(own.replace(REQUEST, (request) => request.replace(new RegExp(READY), ' ')))
-}
-
-const STOPS = new Set(
-  (
-    'stop wait hold pause cancel abort revert undo scratch later first before until unless dont no nope never look check see ask show ' +
-    'dur durun durdur bekle beklesin birak birakma iptal vazgec vazgectim once hayir yapma etme sakin asla olmaz istemiyorum goster bak sor'
-  ).split(' ')
-)
-
-// Whether a later message of the owner speaks about a merge or a pull request at all, or wants to
-// wait, stop or look first. Then the earlier request to merge no longer stands. Quotes count too.
-export function takesMergeBack(text: string): boolean {
-  const own = plain(text).replace(/(\p{L})'(?=\p{L})/gu, '$1')
-  const words = own.match(/[\p{L}\p{N}]+/gu) ?? []
-  return PULL_REQUEST.test(own) || words.some((word) => STOPS.has(word) || LOOKS_FIRST.test(word) || SHIPPING.test(word))
 }
 
 // The owner may have sent the task to Crafterm with a second message. What that one says about a
