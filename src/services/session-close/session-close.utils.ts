@@ -16,7 +16,7 @@ const VERSION = 1
 // The end of a turn is written in several lines, and not every version of Claude Code writes
 // the last of them. After this long without another line the text of the answer is enough.
 const QUIET_MS = 15_000
-// How long a prompt may take from Enter to its line in the transcript.
+// How long a prompt may take from Enter, and an event from the queue, to its line in the transcript.
 const SENDING_MS = 5_000
 
 // Whether a file holds a request of this moment: {"v":1,"at":<unix seconds>} and nothing else.
@@ -45,6 +45,8 @@ function isFromUser(entry: TranscriptEntry): boolean {
 
 const QUEUE_STEP = /"type":"queue-operation","operation":"(enqueue|dequeue|remove|popAll)"/
 
+const timeOf = (line: string): number => Date.parse(/"timestamp":"([^"]+)"/.exec(line)?.[1] ?? '') || 0
+
 // How a line changes the number of queued prompts.
 function queueStep(line: string): number {
   const operation = line.startsWith('{"type":"queue-operation"') ? QUEUE_STEP.exec(line)?.[1] : undefined
@@ -66,9 +68,12 @@ export function turnAfter(
 ): TurnAfter {
   const state = newTranscriptState()
   let queued = 0
+  let steppedAt = 0
   let writtenAt = 0
   for (const line of transcript.split('\n')) {
-    queued = Math.max(0, queued + queueStep(line))
+    const step = queueStep(line)
+    if (step !== 0) steppedAt = timeOf(line)
+    queued = Math.max(0, queued + step)
     const entry = line && parseEntry(line)
     if (!entry) continue
     writtenAt = Math.max(writtenAt, entry.at)
@@ -81,6 +86,8 @@ export function turnAfter(
   // The result of the call that wrote the request comes after it, and so does Claude's answer.
   if (state.pending.size || state.lastAt < since) return 'running'
   if (enterAt > writtenAt && now - enterAt < SENDING_MS) return 'running'
+  // An event that wakes Claude leaves the queue right before the first line of its turn.
+  if (steppedAt > state.lastAt && now - steppedAt < SENDING_MS) return 'running'
   const isMarked = (waitingAt ?? 0) >= state.lastAt
   const isQuiet = now - state.lastAt >= QUIET_MS
   // A prompt that was queued before the request is sent as soon as the turn ends.

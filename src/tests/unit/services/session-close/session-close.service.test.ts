@@ -241,6 +241,19 @@ describe('the end of the turn', () => {
     expect(logs.join()).not.toContain('dropped')
   })
 
+  it('is not trusted while an event may still wake Claude, and is after one that did not', () => {
+    const dequeued = (): string =>
+      JSON.stringify({ type: 'queue-operation', operation: 'dequeue', timestamp: new Date(world.clock).toISOString() })
+    world.request()
+    world.endTurn()
+    world.pass(60_000)
+    world.say(enqueued('<event kind="repl-eval" eval="3">x</event>'), dequeued())
+    world.pass(1000)
+    expect(isAsked()).toBe(false)
+    world.pass(5000)
+    expect(isAsked()).toBe(true)
+  })
+
   it('is not disturbed by a prompt that only mentions an event: that one counts', () => {
     world.request()
     world.endTurn()
