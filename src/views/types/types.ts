@@ -375,6 +375,7 @@ export interface WorktreeNode {
   group?: string
   branch: string // the worktree's branch (was FolderNode.feature)
   worktreePath: string // absolute path — the stable match key against git
+  slackProjectId?: string // the project of a worktree that was moved into a Slack folder
   status?: NodeStatus // active | archived (never deleted; mirrors git)
   // Transient: a `git worktree remove` is running in the background. Drives the
   // strikethrough + spinner row visual; cleared on success (→ archived) or

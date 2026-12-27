@@ -22,7 +22,8 @@ import {
   SLACK_FOLDER_NAME,
   findSlackFolder,
   folderLevel,
-  slackProjectIdOf,
+  isInSlackFolder,
+  markedWorktrees,
   takeWorktrees,
   worktreesIn
 } from '@views/tree/slack-folder'
@@ -47,14 +48,16 @@ export function isWorktreeContainer(n: SidebarNode): n is FolderNode {
   return n.kind === 'folder' && !!n.worktreeContainer
 }
 export function worktreeProjectOf(node: SidebarNode): ProjectNode | null {
-  return slackProjectOf(node.id) ?? projectOf(state.tree, node.id)
+  if (node.kind !== 'worktree') return projectOf(state.tree, node.id)
+  const id = node.slackProjectId
+  if (id) return flattenProjects(state.tree).find((p) => p.id === id) ?? null
+  // Without a mark in a Slack folder it was put there by hand, maybe from another project. Git
+  // commands must not run in a repository that is only guessed.
+  return isInSlackFolder(state.tree, node.id) ? null : projectOf(state.tree, node.id)
 }
 
-// The user may have moved the Slack folder out of its project; its worktrees still belong there.
-function slackProjectOf(nodeId: string): ProjectNode | null {
-  const id = slackProjectIdOf(state.tree, nodeId)
-  return (id && flattenProjects(state.tree).find((p) => p.id === id)) || null
-}
+const isOfOtherProject = (node: WorktreeNode, p: ProjectNode): boolean =>
+  !!node.slackProjectId && node.slackProjectId !== p.id
 
 function worktreeProjects(): ProjectNode[] {
   return flattenProjects(state.tree).filter((p) => (p.supportWorktree || p.iosApp) && p.path)
@@ -72,11 +75,17 @@ function addContainer(p: ProjectNode): FolderNode {
 }
 
 // The worktree nodes that mirror the project's git worktrees: those in the container, and the
-// ones of the sessions from Slack in their own folder.
-function managedWorktrees(p: ProjectNode, container: FolderNode): WorktreeNode[] {
+// ones of the sessions from Slack by their mark. One that the user put into the Slack folder gets
+// the mark when git lists its path for this project; any other is left as it is.
+function managedWorktrees(p: ProjectNode, container: FolderNode, livePaths: Set<string>): WorktreeNode[] {
   const slack = findSlackFolder(state.tree, p.id)
-  const own = container.children.filter(isWorktreeFolder)
-  return slack ? [...own, ...worktreesIn(slack).filter((n) => !own.includes(n))] : own
+  for (const n of slack ? worktreesIn(slack) : []) {
+    if (n.slackProjectId || !livePaths.has(norm(n.worktreePath))) continue
+    n.slackProjectId = p.id
+    persistence.save()
+  }
+  const own = container.children.filter(isWorktreeFolder).filter((n) => !isOfOtherProject(n, p))
+  return [...own, ...markedWorktrees(state.tree, p.id).filter((n) => !own.includes(n))]
 }
 
 // Moves the worktree of a session from Slack out of the container into the project's Slack
@@ -95,6 +104,7 @@ export function moveToSlackFolder(p: ProjectNode, node: WorktreeNode): boolean {
   // Too deep where the user moved the folder: the worktree stays with the others.
   if (folderLevel(state.tree, folder.id) >= MAX_FOLDER_DEPTH) return false
   container.children.splice(at, 1)
+  node.slackProjectId = p.id
   folder.children.push(node)
   requestSidebar()
   persistence.save()
@@ -131,7 +141,7 @@ async function reconcileProject(p: ProjectNode): Promise<boolean> {
   const root = norm(listing?.root ?? '')
   const entries = (listing?.worktrees ?? []).filter((w) => norm(w.path) !== root)
   const livePaths = new Set(entries.map((w) => norm(w.path)))
-  const managed = managedWorktrees(p, container)
+  const managed = managedWorktrees(p, container, livePaths)
 
   for (const w of entries) {
     const path = norm(w.path)
@@ -306,7 +316,7 @@ export function worktreeNodeForBranch(p: ProjectNode, branch: string): WorktreeN
   let hit: WorktreeNode | null = null
   const walk = (nodes: SidebarNode[]): void => {
     for (const n of nodes) {
-      if (n.kind === 'worktree' && n.branch === branch) {
+      if (n.kind === 'worktree' && n.branch === branch && !isOfOtherProject(n, p)) {
         hit = n
         return
       }

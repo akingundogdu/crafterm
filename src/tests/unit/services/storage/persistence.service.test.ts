@@ -5,7 +5,7 @@ import { settings, state, notifications, commandHistory, docs, panes, poppedOut 
 import { bookmarks, setBookmarks } from '@models/bookmark'
 import { pmTicketAttempts, setPmTicketAttempts } from '@models/pm-ticket-attempt'
 import { makeFolder } from '@views/tree/tree'
-import type { LayoutNode, Pane, TabNode } from '@views/types/types'
+import type { LayoutNode, Pane, TabNode, WorktreeNode } from '@views/types/types'
 import type { SavedNode } from '@repositories/state.types'
 
 // persistence.service owns the renderer's serialize pipeline + debounced save.
@@ -44,6 +44,17 @@ describe('serialize / persist', () => {
     persistence.flush()
     const [marked, other] = saveState.mock.calls[0][1].tree
     expect(marked).toMatchObject({ kind: 'folder', name: 'Bot', slackProjectId: 'p1' })
+    expect(other).not.toHaveProperty('slackProjectId')
+  })
+
+  it('keeps the project of a worktree in a Slack folder', () => {
+    const worktree: WorktreeNode = {
+      kind: 'worktree', id: 'w1', name: 'x', color: null, collapsed: false, pinned: false, children: [], branch: 'x', worktreePath: '/w/x'
+    }
+    state.tree = [{ ...worktree, slackProjectId: 'p1' }, worktree]
+    persistence.flush()
+    const [marked, other] = saveState.mock.calls[0][1].tree
+    expect(marked).toMatchObject({ kind: 'worktree', slackProjectId: 'p1' })
     expect(other).not.toHaveProperty('slackProjectId')
   })
 

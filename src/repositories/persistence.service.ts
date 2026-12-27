@@ -198,6 +198,7 @@ function serializeNode(node: SidebarNode): SavedSidebarNode {
       children: node.children.map(serializeNode),
       branch: node.branch,
       worktreePath: node.worktreePath,
+      ...(node.slackProjectId ? { slackProjectId: node.slackProjectId } : {}),
       status: node.status ?? 'idle',
       ...(node.group ? { group: node.group } : {}),
       ...(node.lastRun ? { lastRun: node.lastRun } : {}),

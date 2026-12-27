@@ -898,6 +898,7 @@ export async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[])
         group: n.group,
         branch,
         worktreePath: n.worktreePath ?? '',
+        slackProjectId: typeof n.slackProjectId === 'string' ? n.slackProjectId : undefined,
         status: n.kind === 'worktree' ? n.status ?? 'idle' : 'idle',
         processes: n.kind === 'worktree' ? n.processes?.map((p) => ({ ...p })) : undefined,
         lastRun: n.kind === 'worktree' ? n.lastRun : undefined,

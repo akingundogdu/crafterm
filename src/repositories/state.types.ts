@@ -191,6 +191,7 @@ export interface SavedWorktree {
   group?: string
   branch: string
   worktreePath: string
+  slackProjectId?: string // the project of a worktree that was moved into a Slack folder
   status?: NodeStatus
   processes?: SavedBackgroundProcess[]
   lastRun?: { kind: 'device' | 'simulator'; name: string; udid: string; scheme?: string }

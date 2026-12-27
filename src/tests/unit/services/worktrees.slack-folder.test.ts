@@ -151,3 +151,99 @@ describe('the Slack folder of a project', () => {
     expect(branchesIn(container())).toEqual(['mine', 'job-2'])
   })
 })
+
+describe('Slack folders and worktrees of two projects', () => {
+  const PATHS: Record<string, string[]> = {}
+  let other: ProjectNode
+  let b1: WorktreeNode
+  let bTab: TabNode
+  const slackOf = (p: ProjectNode): FolderNode => {
+    const found = p.children.find((n): n is FolderNode => n.kind === 'folder' && n.slackProjectId === p.id)
+    if (!found) throw new Error('no folder')
+    return found
+  }
+  const containerOf = (p: ProjectNode): FolderNode | undefined =>
+    p.children.find((n): n is FolderNode => n.kind === 'folder' && !!n.worktreeContainer)
+
+  beforeEach(async () => {
+    other = { ...makeProject('p2', 'beta', '/repos/beta'), supportWorktree: true }
+    tree.push(other)
+    PATHS[ROOT] = ['mine', 'job-1']
+    PATHS['/repos/beta'] = ['b1', 'b2']
+    h.listWorktrees.mockImplementation(async (root: string) => ({
+      root,
+      worktrees: [root, ...PATHS[root].map((b) => `/repos/worktrees/${b}`)].map((path) => ({ path, branch: path.split('/').at(-1) }))
+    }))
+    await reconcileWorktrees()
+    const found = worktreeNodeForBranch(other, 'b1')
+    if (!found) throw new Error('no b1')
+    b1 = found
+    bTab = { kind: 'tab', id: 'tb', pages: [] } as unknown as TabNode
+    b1.children.push(bTab)
+    moveToSlackFolder(other, b1)
+  })
+
+  const expectUntouched = async (): Promise<void> => {
+    await reconcileWorktrees()
+    await reconcileWorktrees()
+    expect(b1.status).toBe('idle')
+    expect(bTab.status).toBeUndefined()
+    expect(worktreeProjectOf(b1)).toBe(other)
+    expect(branchesIn(containerOf(other))).toEqual(['b2'])
+    expect(branchesIn(container())).toEqual(['mine'])
+    expect(worktreeNodeForBranch(project, 'b1')).toBeNull()
+  }
+
+  it('leaves the folder of one project alone within the folder of the other', async () => {
+    const inner = slackOf(other)
+    other.children = other.children.filter((n) => n !== inner)
+    slackOf(project).children.push(inner)
+    await expectUntouched()
+    expect(slackOf(project).children).toContain(inner)
+    PATHS['/repos/beta'] = ['b2']
+    await reconcileWorktrees()
+    expect(b1.status).toBe('archived') // by its own project
+  })
+
+  it('leaves a single worktree of one project alone in the folder of the other', async () => {
+    slackOf(other).children = []
+    slackOf(project).children.push(b1)
+    await expectUntouched()
+    expect(slackOf(project).children).toContain(b1)
+  })
+
+  it('leaves a worktree without a mark alone when git does not list it, and guesses no repository for it', async () => {
+    const b2 = worktreeNodeForBranch(other, 'b2')
+    const from = containerOf(other)
+    if (!b2 || !from) throw new Error('no b2')
+    from.children = []
+    slackOf(project).children.push(b2)
+    expect(worktreeProjectOf(b2)).toBeNull()
+    await reconcileWorktrees()
+    expect(b2.status).toBe('idle')
+    expect(b2.slackProjectId).toBeUndefined()
+  })
+
+  it('takes over a worktree of its own that the user put there, without a second node', async () => {
+    const mine = node('mine')
+    const from = container()
+    if (!from) throw new Error('no container')
+    from.children = []
+    slackOf(project).children.push(mine)
+    await reconcileWorktrees()
+    expect(branchesIn(container())).toEqual([])
+    expect(worktreeProjectOf(mine)).toBe(project)
+    PATHS[ROOT] = ['job-1']
+    await reconcileWorktrees()
+    expect(mine.status).toBe('archived')
+  })
+
+  it('gives back only its own worktrees when it is deleted', () => {
+    const folder = slackOf(project)
+    slackOf(other).children = []
+    folder.children.push(b1)
+    returnSlackWorktrees(folder)
+    expect(folder.children).toEqual([b1])
+    expect(branchesIn(container())).toEqual(['mine', 'job-1'])
+  })
+})
