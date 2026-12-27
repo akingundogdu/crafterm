@@ -1,5 +1,5 @@
 import type { BrowserWindow, WebContents } from 'electron'
-import { join } from 'path'
+import { basename, join } from 'path'
 import { homedir } from 'os'
 import { existsSync } from 'fs'
 import * as pty from 'node-pty'
@@ -11,7 +11,8 @@ import {
   claudeSessionMapDir,
   claudeWaitingDir,
   permissionSocketPath,
-  pmTicketDir
+  pmTicketDir,
+  sessionCloseDir
 } from '../paths/paths.service'
 import { newPromptState, nextPrompt, type PromptState } from './terminal.manager.utils'
 import type { PaneTerminal, TerminalManagerDeps } from './terminal.manager.types'
@@ -23,7 +24,7 @@ const owners = new Map<string, WebContents>()
 // Open pop-out windows, keyed by the pane id they host.
 const popouts = new Map<string, BrowserWindow>()
 // What terminalOfPane needs to know about each interactive pane, keyed by pty id.
-const paneRecords = new Map<string, { stableId: string; startedAt: number; prompt: PromptState }>()
+const paneRecords = new Map<string, { stableId: string; shell: string; startedAt: number; prompt: PromptState }>()
 let seq = 0
 // True from the moment every pty is being killed (quit or update) until a new one starts.
 let isDrainStarted = false
@@ -95,6 +96,8 @@ export function create(
   env[ENV_NAMES.WaitingDir] = claudeWaitingDir()
   // Point Claude's ticket commands at the dir that links each pane to its PM ticket.
   env[ENV_NAMES.PmTicketDir] = pmTicketDir()
+  // Point a session that wants to be closed at the dir main reads.
+  env[ENV_NAMES.SessionCloseDir] = sessionCloseDir()
   // Point the statusline bridge at the dir that holds each pane's Claude statusline JSON.
   env[ENV_NAMES.CtxDir] = claudeCtxDir()
   // Point the permission hook at main's socket, also while answering from Slack is off: it can
@@ -142,7 +145,7 @@ export function create(
   ptys.set(id, p)
   isDrainStarted = false
   const stableId = opts?.env?.[ENV_NAMES.PaneId]
-  if (stableId) paneRecords.set(id, { stableId, startedAt, prompt: newPromptState() })
+  if (stableId) paneRecords.set(id, { stableId, shell: basename(shell), startedAt, prompt: newPromptState() })
   return id
 }
 
@@ -176,6 +179,15 @@ export function terminalOfPane(stableId: string): PaneTerminal | null {
     }
   }
   return null
+}
+
+// Whether something other than the pane's own shell has its foreground. A job in the background
+// of that shell is not seen.
+export function isPaneBusy(stableId: string): boolean {
+  const foreground = terminalOfPane(stableId)?.foreground()
+  if (!foreground) return false
+  const shell = [...paneRecords.values()].find((record) => record.stableId === stableId)?.shell
+  return basename(foreground).replace(/^-/, '') !== shell
 }
 
 export function isDraining(): boolean {

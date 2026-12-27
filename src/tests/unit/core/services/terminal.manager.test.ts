@@ -79,6 +79,22 @@ describe('terminal.manager bookkeeping', () => {
     expect(env.CRAFTERM_WAITING_DIR).toBe(`${process.env.CRAFTERM_STATE_DIR}/claude-waiting`)
   })
 
+  it('points every pane at the dir in which its session can ask to be closed', () => {
+    mk()
+    const env = vi.mocked(pty.spawn).mock.lastCall?.[2]?.env ?? {}
+    expect(env.CRAFTERM_SESSION_CLOSE_DIR).toBe(`${process.env.CRAFTERM_STATE_DIR}/session-close`)
+  })
+
+  it('knows whether something runs in the shell of a pane', () => {
+    opened.push(terminal.create(fakeSender() as AnyWc, { shell: '/bin/zsh', env: { CRAFTERM_PANE_ID: 'stable-busy' } }))
+    const p = spawned[spawned.length - 1]
+    for (const [name, isBusy] of [['zsh', false], ['-zsh', false], ['/bin/zsh', false], ['node', true], ['claude', true], ['bash', true]] as const) {
+      p.process = name
+      expect(terminal.isPaneBusy('stable-busy')).toBe(isBusy)
+    }
+    expect(terminal.isPaneBusy('unknown')).toBe(false)
+  })
+
   it('points every pane at the socket of the permission hook', () => {
     mk()
     const env = vi.mocked(pty.spawn).mock.lastCall?.[2]?.env ?? {}

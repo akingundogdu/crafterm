@@ -45,6 +45,10 @@ export const claudeWaitingDir = (): string => join(stateDir(), 'claude-waiting')
 // commands; main watches the dir so the pane header can show the key.
 export const pmTicketDir = (): string => join(stateDir(), 'pm-ticket')
 
+// Panes whose Claude session asked to be closed: <stateDir>/session-close/<CRAFTERM_PANE_ID>,
+// written by the session itself and removed by main as soon as it is read.
+export const sessionCloseDir = (): string => join(stateDir(), 'session-close')
+
 // Slack settings (without the token) and the connected sessions; owned by main.
 export const slackStatePath = (): string => join(stateDir(), 'slack-sessions.json')
 

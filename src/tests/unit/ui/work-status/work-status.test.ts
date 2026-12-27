@@ -3,6 +3,7 @@ import {
   DEFAULT_WORK_STATUSES,
   parseWorkStatuses,
   resolveWorkStatuses,
+  findDoneStatus,
   findWorkStatus,
   toggleCollapsedId,
   workStatusCss,
@@ -15,6 +16,19 @@ const row = (id: string, extra: Record<string, unknown> = {}): Record<string, un
   title: id.toUpperCase(),
   color: '#112233',
   ...extra
+})
+
+describe('the status for finished work', () => {
+  const named = (...titles: string[]) => titles.map((title, i) => ({ id: `s${i}`, title, color: '#112233' }))
+
+  it.each(['Done', ' dOnE ', 'Bitti', 'BİTTİ', 'Tamamlandı', 'TAMAMLANDI'])('is known by the title %s', (title) => {
+    expect(findDoneStatus(named('Review', title))?.id).toBe('s1')
+  })
+
+  it('is none of the defaults, and no title that only contains the word', () => {
+    expect(findDoneStatus(DEFAULT_WORK_STATUSES)).toBeUndefined()
+    expect(findDoneStatus(named('Not done', 'Done by Ada'))).toBeUndefined()
+  })
 })
 
 describe('default work statuses', () => {

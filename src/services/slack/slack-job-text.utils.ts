@@ -100,12 +100,19 @@ const wordsOf = (part: string): string =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
 
+function isNo(own: string): boolean {
+  const isNegated = own.split(' ').some((word) => NEGATIVE.has(word) || TURKISH_NEGATIVE.test(word))
+  return isNegated || (TURKISH_DONT.test(own) && !ENGLISH_END.test(own))
+}
+
+// Whether a part of a sentence, as plain() writes it, says no.
+export const saysNo = (part: string): boolean => isNo(wordsOf(part))
+
 const isPoliteRequest = (own: string): boolean =>
   (POLITE_TURKISH.test(own) || POLITE_ENGLISH.test(own)) && !ASKS_TO_KNOW.test(own)
 
 function isNoOrQuestion(own: string): boolean {
-  const isNo = own.split(' ').some((word) => NEGATIVE.has(word) || TURKISH_NEGATIVE.test(word))
-  if (isNo || (TURKISH_DONT.test(own) && !ENGLISH_END.test(own))) return true
+  if (isNo(own)) return true
   if (!isPoliteRequest(own)) return ASKING.test(own)
   return !IN_CRAFTERM.test(own) || ASKING.test(own.replace(POLITE_TURKISH, '').replace(POLITE_ENGLISH, ''))
 }

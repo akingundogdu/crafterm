@@ -13,6 +13,7 @@ import {
   notebookService,
   plansService,
   pmTicketService,
+  sessionCloseService,
   dbService,
   dbqService,
   dockerService,
@@ -145,6 +146,10 @@ const ENTRIES: Entry[] = [
   { ns: 'pmTicket', method: 'readLinks', kind: 'invoke', channel: 'pmTicket:readLinks', args: [['s']], payload: { paneStableIds: ['s'] } },
   { ns: 'pmTicket', method: 'onLinkChanged', kind: 'listen', channel: 'pmTicket:linkChanged', args: [cb] },
 
+  // ── sessionClose ──
+  { ns: 'sessionClose', method: 'onClose', kind: 'listen', channel: 'sessionClose:close', args: [cb] },
+  { ns: 'sessionClose', method: 'decide', kind: 'invoke', channel: 'sessionClose:decide', args: [{ paneStableId: 's', otherPaneIds: [], hasOpenWork: false }], payload: { paneStableId: 's', otherPaneIds: [], hasOpenWork: false } },
+
   // ── plans ──
   { ns: 'plans', method: 'list', kind: 'invoke', channel: 'plans:list', args: [], payload: undefined },
   { ns: 'plans', method: 'forBranch', kind: 'invoke', channel: 'plans:forBranch', args: ['cwd', 'b'], payload: { cwd: 'cwd', branch: 'b' } },
@@ -202,7 +207,7 @@ const ENTRIES: Entry[] = [
   { ns: 'slack', method: 'removeToken', kind: 'invoke', channel: 'slack:removeToken', args: [], payload: undefined },
   { ns: 'slack', method: 'setPermissionAnswers', kind: 'invoke', channel: 'slack:setPermissionAnswers', args: [true], payload: { isOn: true } },
   { ns: 'slack', method: 'setJobStarts', kind: 'invoke', channel: 'slack:setJobStarts', args: [true], payload: { isOn: true } },
-  { ns: 'slack', method: 'prepareJob', kind: 'invoke', channel: 'slack:prepareJob', args: ['j', ['/r']], payload: { id: 'j', projectPaths: ['/r'] } },
+  { ns: 'slack', method: 'prepareJob', kind: 'invoke', channel: 'slack:prepareJob', args: ['j', ['/r'], [{ id: 's', title: 'S' }]], payload: { id: 'j', projectPaths: ['/r'], statuses: [{ id: 's', title: 'S' }] } },
   { ns: 'slack', method: 'jobOpened', kind: 'invoke', channel: 'slack:jobOpened', args: ['j', true], payload: { id: 'j', isOk: true } },
   { ns: 'slack', method: 'test', kind: 'invoke', channel: 'slack:test', args: [], payload: undefined },
   { ns: 'slack', method: 'connect', kind: 'invoke', channel: 'slack:connect', args: ['p', 'title'], payload: { paneStableId: 'p', title: 'title' } },
@@ -264,6 +269,7 @@ const SERVICES: Record<string, Record<string, (...a: unknown[]) => unknown>> = {
   notebook: notebookService,
   plans: plansService,
   pmTicket: pmTicketService,
+  sessionClose: sessionCloseService,
   db: dbService,
   dbq: dbqService,
   docker: dockerService,

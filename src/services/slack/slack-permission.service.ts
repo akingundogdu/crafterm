@@ -103,6 +103,11 @@ export class PermissionDesk {
     return this.requests.some((r) => !r.saved.outcome)
   }
 
+  // Whether nextPost has something, without counting a request as sent.
+  owesPost(): boolean {
+    return this.requests.some((r) => (r.saved.outcome ? !r.isToldOutcome : !r.isPosted))
+  }
+
   // Whether the thread is told about a prompt that opened after `at` by a request.
   hasRequestSince(at: number): boolean {
     return this.requests.some((r) => r.openedAt >= at)

@@ -244,6 +244,21 @@ describe('which prompts are asked about in the thread', () => {
   })
 })
 
+describe('a session that is about to be closed', () => {
+  it('is not settled until the thread has the request and its outcome, and asking changes nothing', async () => {
+    const call = world.ask()
+    const before = JSON.stringify(world.saved())
+    expect(world.service.isSettled(PANE)).toBe(false)
+    expect(JSON.stringify(world.saved())).toBe(before)
+    await world.round()
+    expect(world.service.isSettled(PANE)).toBe(true)
+    call.leave()
+    expect(world.service.isSettled(PANE)).toBe(false)
+    await world.round()
+    expect(world.service.isSettled(PANE)).toBe(true)
+  })
+})
+
 describe('a decision', () => {
   it.each(['yes 1', 'EVET #1', 'onayla 1.'])('%j allows this one call', async (text) => {
     const call = await world.shown()

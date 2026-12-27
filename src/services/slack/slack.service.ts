@@ -1,3 +1,4 @@
+import { statSync } from 'fs'
 import { open, readdir, stat } from 'fs/promises'
 import { basename, join } from 'path'
 import type { PaneTerminal } from '@core/services/terminal.manager/terminal.manager.types'
@@ -25,6 +26,7 @@ import type {
   SlackFailure,
   SlackFailureReason,
   SlackJobPlace,
+  SlackJobStatusTitle,
   SlackResult,
   SlackSettingsResult,
   SlackStatus,
@@ -85,10 +87,11 @@ const HOLD_TEXT: Record<HoldReason, string> = {
 // The reasons that concern every connection alike, so they are reported once for all.
 const SHARED_REASONS: SlackFailureReason[] = ['network', 'rate_limited', 'invalid_auth', 'not_configured', 'storage']
 
-type EndReason = 'user' | 'session_ended' | 'session_changed' | 'transcript_gone' | 'expired' | 'thread_gone'
+type EndReason = 'user' | 'closed' | 'session_ended' | 'session_changed' | 'transcript_gone' | 'expired' | 'thread_gone'
 
 const CLOSING_TEXT: Record<Exclude<EndReason, 'thread_gone'>, string> = {
   user: 'Disconnected from Slack. Replies here no longer reach Claude.',
+  closed: 'The session was closed on the Mac. Replies here no longer reach Claude.',
   session_ended: 'The Claude session ended. Replies here no longer reach Claude.',
   session_changed: 'The terminal moved to another Claude session. Replies here no longer reach Claude.',
   transcript_gone: 'The log of this Claude session was deleted. Replies here no longer reach Claude.',
@@ -309,8 +312,8 @@ export class SlackService {
   }
 
   // The window's two answers about a job it was asked to open.
-  prepareJob(id: string, projectPaths: string[]): Promise<SlackJobPlace | null> {
-    return this.jobs.prepare(id, projectPaths)
+  prepareJob(id: string, projectPaths: string[], statuses: SlackJobStatusTitle[] = []): Promise<SlackJobPlace | null> {
+    return this.jobs.prepare(id, projectPaths, statuses)
   }
 
   jobOpened(id: string, isOk: boolean): void {
@@ -420,6 +423,33 @@ export class SlackService {
   async disconnect(paneStableId: string): Promise<void> {
     const live = this.lives.get(paneStableId)
     if (live) await this.end(live, 'user')
+  }
+
+  // The transcript of the session that runs in a pane, connected or not.
+  transcriptOf(paneStableId: string): string | null {
+    const live = this.lives.get(paneStableId)
+    if (live?.aliveSince && this.ownership(live) === 'ours') return live.path
+    const record = this.recordedSession(paneStableId)
+    return record && this.deps.isInteractive(record.id) !== false ? this.deps.transcriptPath(record.id) : null
+  }
+
+  // Whether the thread of a pane has everything it is owed, and Claude every reply that was read
+  // there. True for a pane without a thread.
+  isSettled(paneStableId: string): boolean {
+    if (this.connecting.has(paneStableId) || this.jobs.isUnfinished(paneStableId)) return false
+    const live = this.lives.get(paneStableId)
+    if (!live) return true
+    if (!live.aliveSince || !live.path || this.deps.now() < live.turnDueUntil) return false
+    if (live.outbox.length || live.notes.length || live.desk.owesPost()) return false
+    if (live.inbox.length || live.pasted || live.changed) return false
+    return live.readOffset >= (statSync(live.path, { throwIfNoEntry: false })?.size ?? 0)
+  }
+
+  // The user had the session closed in Crafterm. The connection is gone at once; only its last
+  // line is still on the way.
+  async sessionClosed(paneStableId: string): Promise<void> {
+    const live = this.lives.get(paneStableId)
+    if (live) await this.end(live, 'closed')
   }
 
   // One round over all connections. Rounds never overlap: the next is planned after this one.

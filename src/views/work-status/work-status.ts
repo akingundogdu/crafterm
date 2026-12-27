@@ -1,3 +1,4 @@
+import { isDoneTitle } from '@models/done-status'
 import type { TabWorkStatus, WorkStatus, WorkStatusAction } from '@views/types/types'
 import type { ContextMenuItem } from '@views/components/context-menu/context-menu.types'
 
@@ -58,6 +59,11 @@ export function resolveWorkStatuses(list: WorkStatus[] | undefined): WorkStatus[
 
 export function findWorkStatus(statuses: WorkStatus[], id: string): WorkStatus | undefined {
   return statuses.find((s) => s.id === id)
+}
+
+// The status for finished work, if one is configured.
+export function findDoneStatus(statuses: WorkStatus[]): WorkStatus | undefined {
+  return statuses.find((s) => isDoneTitle(s.title))
 }
 
 // The action a status runs when a terminal is moved to it by hand, or null.

@@ -593,7 +593,7 @@ describe('what the owner has to say themselves', () => {
     world.onPlace = () => void answer(source, 'bekle, merge etme')
     expect(await world.open()).toEqual(PLACE)
     expect(world.prompts.get(paneStableId)).toContain('Never merge it')
-    expect(world.prompts.get(paneStableId)).not.toContain('/run-finish-work')
+    expect(world.prompts.get(paneStableId)).not.toContain('When the work is done, go through the /run-finish-work command')
     await world.rounds()
     expect(world.statuses(ts).at(-1)).toEqual({ state: 'started', merges: false })
   })
@@ -834,6 +834,47 @@ describe('once and only once', () => {
     expect(await world.service.prepareJob('job-1', [])).toEqual(PLACE)
     expect(await world.service.prepareJob('job-1', [])).toBeNull()
     expect(await world.service.prepareJob('unknown', [])).toBeNull()
+  })
+})
+
+describe('a job whose session wants to be closed', () => {
+  it('is unfinished until the thread knows that the session runs', async () => {
+    world.job(world.ask())
+    await world.rounds()
+    const pane = world.starts[0].paneStableId
+    expect(world.service.isSettled(pane)).toBe(false)
+    await world.open()
+    await world.rounds(3)
+    expect(world.saved().jobs[0]).toMatchObject({ state: 'running', owed: null })
+    expect(world.service.isSettled(pane)).toBe(true)
+  })
+})
+
+describe('the work status that the owner names', () => {
+  const STATUSES = [{ id: 'test', title: 'Testing' }, { id: 'u1', title: 'Urgent' }]
+  const statusFor = async (source: RawMessage, payload = {}): Promise<string | undefined> => {
+    world.job(source, payload)
+    await world.rounds()
+    return (await world.service.prepareJob('job-1', ['/repos/pianopal'], STATUSES))?.statusId
+  }
+
+  it('is taken from the task', async () => {
+    expect(await statusFor(world.ask(`<@${BOT}> fix the login in crafterm. status: Testing`))).toBe('test')
+    const text = JSON.stringify([logs, world.saved()])
+    expect(text).toContain('job job-1 work status: named')
+    expect(text).not.toContain('Testing')
+  })
+
+  it('is taken from the confirming message first', async () => {
+    const source = world.ask(`<@${BOT}> fix the login. status: Testing`)
+    const confirm = world.ask(`<@${BOT}> crafterm'de yap, durumu Urgent olsun`, { thread_ts: source.ts })
+    expect(await statusFor(source, { confirm_ts: confirm.ts })).toBe('u1')
+  })
+
+  it('is never taken from what anybody else wrote', async () => {
+    const source = world.ask()
+    world.slack.write({ channel: source.channel, thread_ts: source.ts, user: OTHER, text: 'status: Urgent' })
+    expect(await statusFor(source)).toBeUndefined()
   })
 })
 

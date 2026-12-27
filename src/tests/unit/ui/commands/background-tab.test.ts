@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import type { Pane } from '@views/types/types'
+import { makeFolder, makeProject } from '@views/tree/tree'
+import type { Pane, WorktreeNode } from '@views/types/types'
 
 // The real tab launch: which pane id it uses, whether it takes the focus, and that the
 // command is typed into the new pane either way.
@@ -13,6 +14,8 @@ const listWorktrees = vi.fn()
 const createPane = vi.fn()
 const focus = vi.fn()
 const showWorktreeProgress = vi.fn()
+const worktreeNodeForBranch = vi.fn()
+const returnSlackWorktrees = vi.fn()
 
 vi.mock('@services', () => ({
   terminalService: { input: (...args: unknown[]) => input(...args) },
@@ -31,7 +34,8 @@ vi.mock('@views/components/worktree-progress/worktree-progress', () => ({
 vi.mock('@views/screens/ios-worktree/ios-worktree', () => ({ iosWorktreeEnvFor: async () => null }))
 vi.mock('@services/worktrees', () => ({
   findWorktreeNodeByPath: () => null,
-  worktreeNodeForBranch: () => null,
+  worktreeNodeForBranch: (...args: unknown[]) => worktreeNodeForBranch(...args),
+  returnSlackWorktrees: (folder: unknown) => returnSlackWorktrees(folder),
   reconcileWorktrees: async () => {}
 }))
 vi.mock('@views/screens/db-pane/db-pane', () => ({}))
@@ -40,7 +44,7 @@ vi.mock('@views/screens/file-pane/file-pane', () => ({}))
 vi.mock('@views/screens/code-pane/code-pane', () => ({}))
 
 const { state, panes, hooks } = await import('@views/state/state')
-const { openClaudeWithPrompt, createWorktreeInTerminal } = await import('@views/commands/commands')
+const { openClaudeWithPrompt, createWorktreeInTerminal, deleteFolder } = await import('@views/commands/commands')
 
 describe('launching a prepared tab', () => {
   const renderContent = vi.fn()
@@ -170,6 +174,45 @@ describe('launching a prepared tab', () => {
     execFileSync('/bin/zsh', ['-f', '-c', script], { cwd: dir, stdio: 'pipe' })
     expect(readFileSync(join(dir, 'args'), 'utf8').split('\0')).toEqual(['--session-id', 'stable-1', hostile, ''])
     for (const place of [dir, join(dir, 'worktrees', 'feat', 'a')]) expect(existsSync(join(place, 'pwned'))).toBe(false)
+  })
+
+  it('hands over the node of a new worktree before its terminal moves there, without a selection', async () => {
+    const project = makeProject('p1', 'alpha', '/repos/alpha')
+    const node = { kind: 'worktree', id: 'w1', name: 'x', children: [], branch: 'feat/x', worktreePath: '/w/x', collapsed: false } as unknown as WorktreeNode
+    const folder = makeFolder('f1', 'Slack')
+    folder.collapsed = true
+    project.children.push(folder)
+    state.tree = [project]
+    listWorktrees.mockResolvedValue({ root: '/repos/alpha', worktrees: [] })
+    worktreeNodeForBranch.mockReturnValue(node)
+    const { tabId } = await createWorktreeInTerminal({
+      project,
+      repoRoot: '/repos/alpha',
+      branch: 'feat/x',
+      base: 'main',
+      placement: 'tab',
+      parentFolderId: 'p1',
+      isBackground: () => true,
+      onWorktreeNode: (made) => {
+        expect(made.children).toEqual([])
+        folder.children.push(made)
+      }
+    })
+    expect(project.children).toEqual([folder])
+    expect(node.children.map((n) => n.id)).toEqual([tabId])
+    expect(folder.collapsed).toBe(true)
+    expect(state).toMatchObject({ activeTabId: 'mine', selectedNodeId: 'mine', activePaneId: 'my-pane' })
+    expect(focus).not.toHaveBeenCalled()
+  })
+
+  it('has the worktrees of a Slack folder returned before it is deleted, and of no other folder', () => {
+    const slackFolder = { ...makeFolder('f1', 'Slack'), slackProjectId: 'p1' }
+    state.tree = [slackFolder, makeFolder('f2', 'Slack')]
+    deleteFolder('f2')
+    expect(returnSlackWorktrees).not.toHaveBeenCalled()
+    deleteFolder('f1')
+    expect(returnSlackWorktrees).toHaveBeenCalledWith(slackFolder)
+    expect(state.tree).toEqual([])
   })
 
   it('shows the overlay for one in front', async () => {

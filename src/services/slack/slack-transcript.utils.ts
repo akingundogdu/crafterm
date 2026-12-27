@@ -77,6 +77,12 @@ function timeOf(raw: Json): number {
   return typeof raw.timestamp === 'string' ? Date.parse(raw.timestamp) || 0 : 0
 }
 
+// What Claude Code itself puts into the conversation or the queue, in the place of a prompt: the
+// end of a background task, an event of a script, a message of another agent or session.
+const HARNESS = /^\s*<(?:task-notification>|event\s|agent-message|cross-session-message)/
+
+export const isHarnessText = (text: string): boolean => HARNESS.test(text)
+
 // A person typed it, as opposed to a task notification or a message of another session.
 function isHuman(origin: unknown): boolean {
   return isObject(origin) && origin.kind === 'human'
@@ -136,7 +142,7 @@ export function parseEntry(line: string, isAgentFile = false): TranscriptEntry |
       b.type === 'tool_result' && typeof b.tool_use_id === 'string' ? [b.tool_use_id] : []
     )
     const isInterrupt = text.startsWith(INTERRUPT_MARK)
-    const isPrompt = raw.isMeta !== true && isHuman(raw.origin)
+    const isPrompt = raw.isMeta !== true && isHuman(raw.origin) && !isHarnessText(text)
     const isTyped = isPrompt && typeof raw.promptSource === 'string' && TYPED_SOURCES.includes(raw.promptSource)
     const queuedText = isPrompt && raw.promptSource === 'queued' ? text : null
     const isOutput = !isPrompt && SHELL_OUTPUT.test(text)

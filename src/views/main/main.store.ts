@@ -65,6 +65,7 @@ import { renderContent, updatePaneHighlight } from '../screens/content/content'
 import { onClaudeWaitingChanged, acknowledgeActivePane } from '@views/terminal/waiting-flash'
 import { onPmTicketLinkChanged } from '@views/terminal/pm-ticket-link'
 import { onSlackJobStart } from '@views/terminal/slack-job'
+import { onSessionClose } from '@views/terminal/session-close'
 import { loadSlackStatus, onSlackFailed, onSlackStatusChanged } from '@views/terminal/slack-link'
 import { adoptBoardKey } from '../screens/daily-plan/board-key-adoption'
 import { mirrorPopoutSize } from '@views/terminal/popout-geometry'
@@ -131,7 +132,7 @@ import { showImproveModal } from '../screens/improve-crafterm/improve-crafterm.s
 import { databaseNewProject } from '../screens/database/database'
 import { renderDocker } from '../screens/docker/docker'
 import { KEYBINDINGS, effectiveCombo, comboFromEvent, isRecording } from '@views/keybindings/keybindings'
-import { terminalService, claudeService, plansService, appService, storeService, deployService, paneService, pmTicketService, slackService } from '@services'
+import { terminalService, claudeService, plansService, appService, storeService, deployService, paneService, pmTicketService, sessionCloseService, slackService } from '@services'
 import {
   newTab,
   newClaudeTab,
@@ -580,6 +581,8 @@ export function wireServiceWatchers(): void {
   // A job from Slack wants a session of its own.
   slackService.onJobStart((start) => void onSlackJobStart(start))
   void loadSlackStatus()
+  // A Claude session asked to be closed, and its turn is over.
+  sessionCloseService.onClose((paneStableId) => void onSessionClose(paneStableId))
   window.addEventListener('focus', acknowledgeActivePane)
 }
 
@@ -819,7 +822,7 @@ async function restorePages(
   return { pages, activePageId: pages[savedActivePageIndex(n, pages.length)].id }
 }
 
-async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promise<SidebarNode[]> {
+export async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promise<SidebarNode[]> {
   const out: SidebarNode[] = []
   for (const n of nodes) {
     if (n.kind === 'tab') {
@@ -895,6 +898,7 @@ async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promi
         group: n.group,
         branch,
         worktreePath: n.worktreePath ?? '',
+        slackProjectId: typeof n.slackProjectId === 'string' ? n.slackProjectId : undefined,
         status: n.kind === 'worktree' ? n.status ?? 'idle' : 'idle',
         processes: n.kind === 'worktree' ? n.processes?.map((p) => ({ ...p })) : undefined,
         lastRun: n.kind === 'worktree' ? n.lastRun : undefined,
@@ -917,6 +921,7 @@ async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promi
         feature: n.feature,
         worktreeContainer: n.worktreeContainer,
         worktreePath: n.worktreePath,
+        slackProjectId: typeof n.slackProjectId === 'string' ? n.slackProjectId : undefined,
         startup: n.startup,
         env: n.env,
         shell: n.shell

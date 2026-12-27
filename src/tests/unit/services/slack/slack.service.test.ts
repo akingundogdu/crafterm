@@ -1108,3 +1108,51 @@ describe('L7: a deleted transcript', () => {
     expect(world.slack.posted()).toEqual([expect.stringMatching(/log of this Claude session was deleted/)])
   })
 })
+
+describe('a session that is about to be closed', () => {
+  it('is settled once the thread has everything Claude said', async () => {
+    expect(world.service.isSettled(PANE)).toBe(true) // no thread
+    await world.connect()
+    expect(world.service.isSettled(PANE)).toBe(true)
+    world.say(userPrompt('go'), assistantText('the answer'), turnDuration())
+    expect(world.service.isSettled(PANE)).toBe(false) // not read yet
+    world.slack.fail('chat.postMessage', { ok: false, error: 'internal_error' })
+    await world.rounds()
+    expect(world.service.isSettled(PANE)).toBe(false) // read, not posted
+    await world.rounds(3, 60_000)
+    expect(world.slack.posted()).toEqual(['the answer'])
+    expect(world.service.isSettled(PANE)).toBe(true)
+  })
+
+  it('is not settled while a reply waits for Claude or its turn has not begun', async () => {
+    await world.connect()
+    world.say(userPrompt('go'))
+    world.slack.reply('and this')
+    await world.rounds()
+    expect(world.service.isSettled(PANE)).toBe(false)
+    world.say(assistantText('done'), turnDuration())
+    await world.rounds()
+    expect(world.writes).toEqual([paste('and this '), '\r'])
+    expect(world.service.isSettled(PANE)).toBe(false)
+  })
+
+  it('tells the thread once that it was closed, also when the terminal goes at the same time', async () => {
+    await world.connect()
+    const closing = world.service.sessionClosed(PANE)
+    expect(world.isConnected()).toBe(false)
+    world.isPaneOpen = false
+    await closing
+    await world.rounds(2)
+    expect(world.slack.posted()).toEqual(['The session was closed on the Mac. Replies here no longer reach Claude.'])
+    await world.service.sessionClosed(PANE)
+    expect(world.slack.posted()).toHaveLength(1)
+  })
+
+  it('is found by its transcript, connected or not, but not behind a nested one', async () => {
+    expect(world.service.transcriptOf(PANE)).toBe(world.transcript)
+    world.switchSession('nested', false)
+    expect(world.service.transcriptOf(PANE)).toBeNull()
+    world.isPaneOpen = false
+    expect(world.service.transcriptOf(PANE)).toBeNull()
+  })
+})

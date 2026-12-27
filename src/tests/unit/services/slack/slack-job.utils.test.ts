@@ -391,7 +391,9 @@ describe('what Claude is told', () => {
 
   it('says to merge only when the owner did', () => {
     expect(jobPrompt(JOB)).toContain('Never merge it')
-    expect(jobPrompt(JOB)).not.toContain('/run-finish-work')
+    expect(jobPrompt(JOB)).toContain('The owner may ask for the merge later in this session. Only then may it be merged, and only through the /run-finish-work command.')
+    expect(jobPrompt(JOB)).toContain('replaces an earlier "do not merge" of the owner, also one in the words above. Conditions for the merge still hold.')
+    expect(jobPrompt({ ...JOB, merges: true })).not.toContain('ask for the merge later')
     expect(jobPrompt({ ...JOB, merges: true })).toContain('/run-finish-work')
     expect(jobPrompt({ ...JOB, merges: true })).not.toContain('Never merge')
   })
@@ -400,15 +402,24 @@ describe('what Claude is told', () => {
     const prompt = jobPrompt({ ...JOB, merges: true })
     expect(prompt).toContain("Before the merge, read all of the owner's words above again yourself")
     expect(prompt).toContain('a condition that you cannot check, forbid it, or are unclear about it, do not merge: ask in this session')
-    expect(jobPrompt(JOB)).not.toContain('Before the merge')
+    // Also for a merge that the owner asks for later.
+    const later = jobPrompt(JOB)
+    expect(later.indexOf('Before the merge, read all')).toBeGreaterThan(later.indexOf('ask for the merge later'))
   })
 
-  it('has a migration approved before a merge, and only then', () => {
-    const prompt = jobPrompt({ ...JOB, merges: true })
+  it.each([true, false])('has a migration approved before a merge, now or later (merges: %s)', (merges) => {
+    const prompt = jobPrompt({ ...JOB, merges })
     expect(prompt).toContain('contains a database migration, ask the owner once before the merge')
     expect(prompt).toContain('only creates new tables or changes existing ones, and which')
-    expect(prompt).toContain("Merge only after the owner's yes. Without a migration, merge without asking.")
-    expect(jobPrompt(JOB)).not.toContain('migration')
+    expect(prompt).toContain("Merge only after the owner's yes.")
+    // Only a job that may merge at once hears that nothing has to be asked.
+    expect(prompt.includes('merge without asking')).toBe(merges)
+  })
+
+  it.each([true, false])('closes the session only on an answer of the owner (merges: %s)', (merges) => {
+    const prompt = jobPrompt({ ...JOB, merges })
+    expect(prompt).toContain('After the pull request was merged, ask the owner once in this session whether the session should be closed.')
+    expect(prompt).toContain('run /crafterm-session-close. Never close it without that answer.')
   })
 
   it('asks for a report in Turkish with the link of the pull request', () => {

@@ -87,13 +87,28 @@ export class SlackController extends BaseService {
     this.handle(Channel.Slack.RemoveToken, () => this.removeToken())
     this.handle(Channel.Slack.SetPermissionAnswers, ({ isOn }) => this.setPermissionAnswers(isOn === true))
     this.handle(Channel.Slack.SetJobStarts, ({ isOn }) => this.setJobStarts(isOn === true))
-    this.handle(Channel.Slack.PrepareJob, ({ id, projectPaths }) => this.service.prepareJob(id, projectPaths))
+    this.handle(Channel.Slack.PrepareJob, ({ id, projectPaths, statuses }) =>
+      this.service.prepareJob(id, projectPaths, statuses)
+    )
     this.handle(Channel.Slack.JobOpened, ({ id, isOk }) => this.service.jobOpened(id, isOk))
     this.handle(Channel.Slack.Test, () => this.service.test())
     this.handle(Channel.Slack.Connect, ({ paneStableId, title }) => this.service.connect(paneStableId, title))
     this.handle(Channel.Slack.Disconnect, ({ paneStableId }) => this.service.disconnect(paneStableId))
     this.service.start()
     if (this.service.status().isAnsweringPermissions) this.resumePermissions()
+  }
+
+  // For closing a session (session-close.main.ts), which waits for its thread.
+  transcriptOf(paneStableId: string): string | null {
+    return this.service.transcriptOf(paneStableId)
+  }
+
+  isSettled(paneStableId: string): boolean {
+    return this.service.isSettled(paneStableId)
+  }
+
+  sessionClosed(paneStableId: string): void {
+    void this.service.sessionClosed(paneStableId)
   }
 
   // The switch was left on: open the socket again, and bring the script up to this version.

@@ -288,6 +288,7 @@ export interface FolderNode {
   // its absolute path (the stable match key). Only marked nodes are auto-managed.
   worktreeContainer?: boolean // the auto "worktrees" container folder under a project
   worktreePath?: string // this folder is a worktree at this absolute path
+  slackProjectId?: string // the auto "Slack" folder of the project with this id (slack-folder.ts)
   // per-folder defaults applied to terminals opened inside this folder
   startup?: string // command run on open
   env?: string // raw "KEY=VALUE" lines
@@ -374,6 +375,7 @@ export interface WorktreeNode {
   group?: string
   branch: string // the worktree's branch (was FolderNode.feature)
   worktreePath: string // absolute path — the stable match key against git
+  slackProjectId?: string // the project of a worktree that was moved into a Slack folder
   status?: NodeStatus // active | archived (never deleted; mirrors git)
   // Transient: a `git worktree remove` is running in the background. Drives the
   // strikethrough + spinner row visual; cleared on success (→ archived) or
