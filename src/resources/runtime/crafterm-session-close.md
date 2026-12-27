@@ -8,8 +8,8 @@ Use this when the user asks for it ("bitti ise kapat", "kapat session", "close t
 
 1. Check that nothing is left. In a git repository:
    - uncommitted changes: `git status --porcelain`
-   - commits that are on no remote: `git log --oneline HEAD --not --remotes`. Run `git fetch` first; after a merge the commits are on the default branch
-   - an open pull request of this branch: `gh pr view --json number,state,url` (no pull request is fine)
+   - an open pull request of this branch: `gh pr view --json number,state,url,headRefOid` (no pull request is fine)
+   - commits that were not delivered: run `git fetch`, then `git log --oneline HEAD --not --remotes`. Commits listed there still count as delivered when the pull request is `MERGED` and its `headRefOid` equals `git rev-parse HEAD`: they were squashed, or the remote branch is gone. A repository without a remote (`git remote` prints nothing) has nothing to push and no pull request: skip both checks
 
    Everywhere: background tasks and subagents of this session that still run.
 2. If something is left, or a check failed for another reason than that there is nothing to check, do not close. Say in the user's language what is left and ask whether to close anyway. Go on only when the user says so. Do not commit, push, merge, stop or delete anything for this.

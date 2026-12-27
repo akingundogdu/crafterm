@@ -41,8 +41,10 @@ interface Request {
   askedAt: number // when the window was asked to close the tab; 0 before
 }
 
-// Closes a Claude session that asked for it. The session writes a file named after its own pane;
-// it can say nothing else, so it can only close itself. The window is asked once the turn is
+// Closes a Claude session that asked for it. The script writes a file named after its own pane and
+// takes no other. That is a convention and no protection: any process of the same user could write
+// the file of another pane. All it could do is unload that terminal once its session is idle after
+// a further turn, and the session is back when the terminal is opened. The window is asked once the turn is
 // over and the Slack thread has everything, and main decides again when the window answers.
 // No Electron here: session-close.main.ts wires the real terminals, Slack and IPC.
 export class SessionCloseService {
@@ -187,15 +189,16 @@ export class SessionCloseService {
     if (terminal.foreground() !== 'claude') return { drop: 'no_claude' }
     const path = this.deps.transcriptPath(pane)
     if (!path) return { hold: 'no_transcript' }
+    const { text, isUnknown, entersAt } = terminal.prompt()
     const turn = turnAfter(
       readTail(path, TRANSCRIPT_BYTES),
       request.at,
       this.deps.now(),
-      this.deps.waitingSince(pane)
+      this.deps.waitingSince(pane),
+      entersAt.at(-1)
     )
     if (turn === 'new_prompt' || turn === 'interrupted') return { drop: turn }
     if (turn === 'running') return { hold: 'turn_running' }
-    const { text, isUnknown } = terminal.prompt()
     if (isUnknown || !DIALOG_KEYS.test(text)) return { hold: 'draft' }
     return this.deps.isSlackSettled(pane) ? null : { hold: 'slack_pending' }
   }

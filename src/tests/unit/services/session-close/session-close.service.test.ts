@@ -20,6 +20,7 @@ import {
   interrupted,
   lineClock,
   localCommand,
+  metaPrompt,
   queuedPrompt,
   shellCommand,
   taskNotification,
@@ -205,12 +206,57 @@ describe('the end of the turn', () => {
     expect(isAsked()).toBe(false)
   })
 
-  it('is seen without the closing line: by the stop hook, or after a quiet while', () => {
+  it('is not the final text with the waiting mark, because a stop hook may send Claude on', () => {
     world.request()
     world.pass(100)
     world.say(toolResult('t1'), assistantText('closing'))
+    world.waitingAt = world.clock + 100
     expect(isAsked()).toBe(false)
-    world.waitingAt = world.clock
+    world.say(metaPrompt('Stop hook feedback: go on'), toolUse('t2'))
+    world.pass(60_000)
+    expect(isAsked()).toBe(false)
+    world.say(toolResult('t2'), assistantText('now done'), turnDuration())
+    expect(isAsked()).toBe(true)
+  })
+
+  // What Claude Code writes when a script of the turn ends while Claude works, or after it.
+  it.each([
+    ['an event of a script', '<event kind="repl-eval" eval="3">x</event>'],
+    ['a task notification', ' <task-notification>x</task-notification>'],
+    ['a message of an agent', '<agent-message from="a">x</agent-message>'],
+    ['a message of another session', '<cross-session-message>x</cross-session-message>']
+  ])('is not disturbed by %s, whose own turn is waited for', (_name, text) => {
+    world.request()
+    world.pass(100)
+    world.say(enqueued(text), JSON.stringify({ type: 'queue-operation', operation: 'remove' }))
+    world.endTurn()
+    world.pass(100)
+    world.say(enqueued(text))
+    expect(isAsked()).toBe(false)
+    world.say(JSON.stringify({ type: 'queue-operation', operation: 'dequeue' }), userPrompt(text, 'queued'), userPrompt(text))
+    world.pass(60_000)
+    expect(isAsked()).toBe(false)
+    world.say(assistantText('seen'), turnDuration())
+    expect(isAsked()).toBe(true)
+    expect(logs.join()).not.toContain('dropped')
+  })
+
+  it('is not disturbed by a prompt that only mentions an event: that one counts', () => {
+    world.request()
+    world.endTurn()
+    world.pass(100)
+    world.say(enqueued('what is <event kind="repl-eval"> for?'))
+    expect(isAsked()).toBe(false)
+    expect(logs.at(-1)).toContain('dropped: new_prompt')
+  })
+
+  it('is not trusted right after Enter, before the prompt is in the transcript', () => {
+    world.request()
+    world.endTurn()
+    world.pass(1000)
+    world.prompt = nextPrompt(nextPrompt(world.prompt, 'wait', world.clock), '\r', world.clock)
+    expect(isAsked()).toBe(false)
+    world.pass(5000) // it sent nothing: a dialog, or a command without a trace
     expect(isAsked()).toBe(true)
   })
 

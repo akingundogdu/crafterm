@@ -15,6 +15,16 @@ afterEach(() => rmSync(root, { recursive: true, force: true }))
 const run = (env: Record<string, string>, args: string[] = []) =>
   spawnSync('/bin/bash', [SCRIPT, ...args], { env: { PATH: '/usr/bin:/bin', ...env }, encoding: 'utf8' })
 
+describe('/crafterm-session-close', () => {
+  const command = readFileSync(join(process.cwd(), 'src/resources/runtime/crafterm-session-close.md'), 'utf8')
+
+  it('counts the commits of a merged pull request as delivered, and expects no push without a remote', () => {
+    expect(command).toContain('gh pr view --json number,state,url,headRefOid')
+    expect(command).toMatch(/`MERGED` and its `headRefOid` equals `git rev-parse HEAD`/)
+    expect(command).toMatch(/without a remote .* nothing to push/)
+  })
+})
+
 describe('crafterm-session-close.sh', () => {
   it('writes the request that Crafterm accepts, and nothing beside it', () => {
     const dir = join(root, 'a folder', 'session-close')

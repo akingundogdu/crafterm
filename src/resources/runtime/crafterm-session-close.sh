@@ -3,7 +3,7 @@
 #
 #   crafterm-session-close.sh
 #
-# Takes no argument: a session can only close itself. Crafterm reads the request from
+# Takes no argument: it only ever asks for its own terminal. Crafterm reads the request from
 # <state dir>/session-close/<CRAFTERM_PANE_ID>, marks the tab as done and unloads its terminal.
 # Nothing is deleted: the session is there again when the terminal is opened.
 set -euo pipefail
