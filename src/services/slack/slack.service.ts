@@ -27,10 +27,13 @@ import type {
   SlackFailureReason,
   SlackJobPlace,
   SlackJobStatusTitle,
+  SlackOtherSessions,
   SlackResult,
+  SlackSessionCount,
   SlackSettingsResult,
   SlackStatus,
-  SlackThread
+  SlackThread,
+  SlackTicketPanes
 } from './slack.types'
 
 const TICK_MS = 3_000
@@ -318,6 +321,19 @@ export class SlackService {
 
   jobOpened(id: string, isOk: boolean): void {
     this.jobs.opened(id, isOk)
+  }
+
+  jobSessions(): SlackSessionCount {
+    return this.jobs.sessions()
+  }
+
+  jobPanes(ticket: string): SlackTicketPanes {
+    return this.jobs.panesOf(ticket)
+  }
+
+  // Jobs share their limits, and their tickets, with these sessions.
+  heed(others: SlackOtherSessions): void {
+    this.jobs.others = others
   }
 
   // A permission dialog opened in some pane. Only one of a connected session is asked about in

@@ -20,6 +20,7 @@ import {
   prService,
   secretsService,
   slackService,
+  workLinkService,
   iosService,
   appService,
   deployService,
@@ -216,6 +217,19 @@ const ENTRIES: Entry[] = [
   { ns: 'slack', method: 'onFailed', kind: 'listen', channel: 'slack:failed', args: [cb] },
   { ns: 'slack', method: 'onJobStart', kind: 'listen', channel: 'slack:jobStart', args: [cb] },
 
+  // ── workLink ──
+  { ns: 'workLink', method: 'status', kind: 'invoke', channel: 'workLink:status', args: [], payload: undefined },
+  { ns: 'workLink', method: 'setAllowed', kind: 'invoke', channel: 'workLink:setAllowed', args: [true], payload: { isAllowed: true } },
+  { ns: 'workLink', method: 'answer', kind: 'invoke', channel: 'workLink:answer', args: [true], payload: { isAllowed: true } },
+  { ns: 'workLink', method: 'ready', kind: 'invoke', channel: 'workLink:ready', args: [], payload: undefined },
+  { ns: 'workLink', method: 'prepare', kind: 'invoke', channel: 'workLink:prepare', args: ['r', ['/r']], payload: { ref: 'r', projectPaths: ['/r'] } },
+  { ns: 'workLink', method: 'opened', kind: 'invoke', channel: 'workLink:opened', args: ['r', true], payload: { ref: 'r', isOk: true } },
+  { ns: 'workLink', method: 'shown', kind: 'invoke', channel: 'workLink:shown', args: ['r', true], payload: { ref: 'r', isPoppedOut: true } },
+  { ns: 'workLink', method: 'onAsk', kind: 'listen', channel: 'workLink:ask', args: [cb] },
+  { ns: 'workLink', method: 'onStart', kind: 'listen', channel: 'workLink:start', args: [cb] },
+  { ns: 'workLink', method: 'onReveal', kind: 'listen', channel: 'workLink:reveal', args: [cb] },
+  { ns: 'workLink', method: 'onFailed', kind: 'listen', channel: 'workLink:failed', args: [cb] },
+
   // ── ios ──
   { ns: 'ios', method: 'worktreeScript', kind: 'invoke', channel: 'iosWorktree:scriptPath', args: [], payload: undefined },
   { ns: 'ios', method: 'worktreeReport', kind: 'invoke', channel: 'iosWorktree:report', args: ['r', {}], payload: { repoRoot: 'r', cfg: {} } },
@@ -276,6 +290,7 @@ const SERVICES: Record<string, Record<string, (...a: unknown[]) => unknown>> = {
   pr: prService,
   secrets: secretsService,
   slack: slackService,
+  workLink: workLinkService,
   ios: iosService,
   app: appService,
   deploy: deployService,

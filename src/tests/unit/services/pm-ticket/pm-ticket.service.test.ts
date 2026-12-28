@@ -13,7 +13,7 @@ import {
 } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { PmTicketService, type PmTicketServiceOptions } from '@services/pm-ticket/pm-ticket.service'
+import { PmTicketService, panesOfTicket, type PmTicketServiceOptions } from '@services/pm-ticket/pm-ticket.service'
 import type { PmTicketCreateRequest, PmTicketLink } from '@services/pm-ticket/pm-ticket.types'
 
 const TASK_ID = '11111111-1111-4111-8111-111111111111'
@@ -307,6 +307,15 @@ describe('PmTicketService link files', () => {
     writeFileSync(join(dir, 'pane-3'), '{"key":')
 
     expect(service.readLinks(dir, ['pane-1', 'pane-3', 'missing', '../pane-1'])).toEqual({ 'pane-1': LINK })
+  })
+
+  it('names the panes of a ticket', () => {
+    expect(panesOfTicket(dir, LINK.key)).toEqual([])
+    service.writeLink(dir, 'pane-1', LINK)
+    service.writeLink(dir, 'pane-2', { ...LINK, key: 'ABC-4' })
+    service.writeLink(dir, 'pane-3', LINK)
+    writeFileSync(join(dir, 'pane-4'), LINK.key)
+    expect(panesOfTicket(dir, LINK.key).sort()).toEqual(['pane-1', 'pane-3'])
   })
 
   it('reports a new, a rewritten, a broken and a removed link', async () => {

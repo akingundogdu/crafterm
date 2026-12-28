@@ -15,6 +15,7 @@ import {
   revealAppShell,
   init
 } from './main.store'
+import { listenForWorkLinks } from '@views/terminal/work-link'
 
 // Main-window entry: register all wiring in the same order as before, then boot.
 // The handler bodies + session-restore logic live in `main.state.ts`.
@@ -28,4 +29,4 @@ installGlobalKeydown()
 startPolling()
 wireServiceWatchers()
 
-void init()
+void init().finally(listenForWorkLinks)

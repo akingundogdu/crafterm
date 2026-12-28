@@ -10,6 +10,9 @@ import { resolveShell } from '@core/services/shell-resolver/shell-resolver.servi
 import { APP_NAME } from '@core/constants/constants'
 import type { DeployResult } from './deploy.types'
 
+const LSREGISTER =
+  '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
+
 // Self-update domain logic (deploy:*): rebuild the app from its source repo and
 // swap the installed /Applications copy. The build runs in-process (app stays alive
 // so the UI can show progress); the swap + relaunch runs as a fully detached
@@ -61,7 +64,8 @@ export class DeployService {
       appName: shq(APP_NAME),
       distDir: shq(join(repo, 'dist')),
       appBundle: shq(APP_NAME + '.app'),
-      dest: shq(dest)
+      dest: shq(dest),
+      lsregister: shq(LSREGISTER)
     })
     try {
       const fd = openSync(log, 'a')
@@ -74,7 +78,8 @@ export class DeployService {
     } catch {
       return false
     }
-    // Give the detached helper a moment to start its wait loop, then quit.
+    // Give the detached helper a moment to start its wait loop, then quit. It opens the new app only
+    // when this process is gone: one that comes earlier would end at once, as only one may run.
     setTimeout(() => app.quit(), 200)
     return true
   }

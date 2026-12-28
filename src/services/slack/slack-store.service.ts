@@ -88,6 +88,7 @@ const JOB_REASONS: Record<SlackJobReason, true> = {
   not_owner: true,
   source_unreadable: true,
   already_used: true,
+  ticket_open: true,
   unknown_repo: true,
   busy: true,
   worktree_failed: true,
@@ -105,13 +106,24 @@ function parseOwed(value: unknown): SlackJobOutcome | null {
 
 function parseJobRecord(value: unknown): SlackJobRecord | null {
   if (!isObject(value)) return null
-  const { id, ts, channelId, sourceKeys, paneStableId, at } = value
+  const { id, ts, channelId, sourceKeys, paneStableId, ticket, at } = value
   if (typeof id !== 'string' || typeof ts !== 'string' || typeof channelId !== 'string') return null
   if (typeof paneStableId !== 'string' || typeof at !== 'number') return null
   // A record that is damaged further still says that its job was read, so it is not started.
   const state = JOB_STATES.find((s) => s === value.state) ?? 'done'
   const keys = (Array.isArray(sourceKeys) ? sourceKeys : []).filter((key): key is string => typeof key === 'string')
-  return { id, ts, channelId, sourceKeys: keys, paneStableId, merges: value.merges === true, state, at, owed: parseOwed(value.owed) }
+  return {
+    id,
+    ts,
+    channelId,
+    sourceKeys: keys,
+    paneStableId,
+    ticket: typeof ticket === 'string' ? ticket : null,
+    merges: value.merges === true,
+    state,
+    at,
+    owed: parseOwed(value.owed)
+  }
 }
 
 // The bridge's own state file, owned by main. The renderer rewrites crafterm-state.json as a

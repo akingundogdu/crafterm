@@ -1,1 +1,15 @@
-for i in $(seq 1 60); do pgrep -x {{appName}} >/dev/null || break; sleep 0.3; done && APP_PATH="$(find {{distDir}} -maxdepth 2 -name {{appBundle}} -type d 2>/dev/null | head -1)" && [ -n "$APP_PATH" ] || { echo "built app not found under dist/"; exit 1; } && rm -rf {{dest}} && cp -R "$APP_PATH" {{dest}} && open {{dest}}
+waited=0
+while true; do
+  found=0
+  pgrep -a -f '^'{{dest}}/Contents/MacOS/{{appName}}'( |$)' >/dev/null || found=$?
+  [ "$found" -eq 1 ] && break
+  if [ "$found" -gt 1 ] || [ "$waited" -ge 60 ]; then
+    echo "update stopped: the running app did not end within 60 seconds, or that could not be checked (pgrep: $found). The installed app was left as it is."
+    exit 1
+  fi
+  sleep 1
+  waited=$((waited + 1))
+done
+APP_PATH="$(find {{distDir}} -maxdepth 2 -name {{appBundle}} -type d 2>/dev/null | head -1)"
+[ -n "$APP_PATH" ] || { echo "built app not found under dist/"; exit 1; }
+rm -rf {{dest}} && cp -R "$APP_PATH" {{dest}} && { {{lsregister}} -f {{dest}} || true; } && open {{dest}}
