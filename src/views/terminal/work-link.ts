@@ -1,6 +1,6 @@
 import type { SavedNode } from '@repositories/state.types'
 import { flash, selectPage, selectPane } from '@views/commands/commands'
-import { promptConfirm } from '@views/components/dialog/confirm'
+import { promptUnasked } from '@views/components/dialog/confirm'
 import { panes, pushNotification, state } from '@views/state/spine'
 import { allTabs, tabHasPane } from '@views/tree/tree'
 import { workLinkService } from '@services'
@@ -51,13 +51,11 @@ export async function onWorkLinkAsk({ key }: { key: string }): Promise<void> {
   if (isAsking) return
   isAsking = true
   try {
-    const isAllowed = await promptConfirm({
+    const isAllowed = await promptUnasked({
       title: copy.askTitle,
       message: copy.askMessage(key),
       confirmText: copy.allow,
-      cancelText: copy.notNow,
-      // Keys that were meant for a terminal must not say yes to a page.
-      isClickOnly: true
+      cancelText: copy.notNow
     })
     await workLinkService.answer(isAllowed)
   } finally {

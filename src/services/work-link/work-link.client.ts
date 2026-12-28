@@ -7,7 +7,7 @@ import type { WorkLinkFailure, WorkLinkStart } from './work-link.types'
 class WorkLinkClient extends BaseClient {
   status = () => this.call(Channel.WorkLink.Status)
   setAllowed = (isAllowed: boolean) => this.call(Channel.WorkLink.SetAllowed, { isAllowed })
-  answer = (isAllowed: boolean) => this.call(Channel.WorkLink.Answer, { isAllowed })
+  answer = (isAllowed: boolean | null) => this.call(Channel.WorkLink.Answer, { isAllowed })
   ready = () => this.call(Channel.WorkLink.Ready)
   prepare = (ref: string, projectPaths: string[]) => this.call(Channel.WorkLink.Prepare, { ref, projectPaths })
   opened = (ref: string, isOk: boolean) => this.call(Channel.WorkLink.Opened, { ref, isOk })

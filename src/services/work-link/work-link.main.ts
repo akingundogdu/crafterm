@@ -53,7 +53,9 @@ export class WorkLinkController extends BaseService {
   register(): void {
     this.handle(Channel.WorkLink.Status, () => this.service.status())
     this.handle(Channel.WorkLink.SetAllowed, ({ isAllowed }) => this.service.setAllowed(isAllowed === true))
-    this.handle(Channel.WorkLink.Answer, ({ isAllowed }) => this.service.answer(isAllowed === true))
+    this.handle(Channel.WorkLink.Answer, ({ isAllowed }) =>
+      this.service.answer(typeof isAllowed === 'boolean' ? isAllowed : null)
+    )
     this.handle(Channel.WorkLink.Ready, (_req, event) => {
       this.readyContents = event.sender
       this.service.windowReady()

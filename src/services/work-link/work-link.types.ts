@@ -16,6 +16,7 @@ export type WorkLinkDrop =
   | 'already_starting'
   | 'question_open' // the question whether links may start sessions waits for its answer
   | 'declined'
+  | 'put_off' // the question was closed without an answer
   | 'quitting'
 
 // Why no session was started. The user is told.

@@ -126,11 +126,13 @@ export class WorkLinks {
     this.tick()
   }
 
-  // The user's answer to the question whether links may start sessions.
-  answer(isAllowed: boolean): void {
+  // The user's answer to the question whether links may start sessions. Without one the next link
+  // asks again.
+  answer(isAllowed: boolean | null): void {
     const link = this.question
     if (!link) return
     this.question = null
+    if (isAllowed === null) return this.drop('put_off', link.ref)
     const isStored = this.setAllowed(isAllowed)
     if (!isAllowed) return this.drop('declined', link.ref)
     if (isStored) this.begin(link)

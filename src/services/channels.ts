@@ -581,7 +581,8 @@ export const channels = {
   [Channel.WorkLink.Status]: rpc<void, WorkLinkStatus>(),
   // False when the setting could not be saved.
   [Channel.WorkLink.SetAllowed]: rpc<{ isAllowed: boolean }, boolean>(),
-  [Channel.WorkLink.Answer]: rpc<{ isAllowed: boolean }, void>(),
+  // Null leaves the question for the next link.
+  [Channel.WorkLink.Answer]: rpc<{ isAllowed: boolean | null }, void>(),
   [Channel.WorkLink.Ready]: rpc<void, void>(),
   [Channel.WorkLink.Prepare]: rpc<{ ref: string; projectPaths: string[] }, WorkLinkPlace | null>(),
   [Channel.WorkLink.Opened]: rpc<{ ref: string; isOk: boolean }, void>(),

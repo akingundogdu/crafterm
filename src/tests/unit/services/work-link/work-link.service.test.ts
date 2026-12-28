@@ -137,6 +137,15 @@ describe('the first link', () => {
     expect(world.failures).toEqual([{ key: 'MPW-2', reason: 'off' }])
   })
 
+  it('asks again with the next link when the question was closed without an answer', () => {
+    world.service.open(linkOf(1))
+    world.service.answer(null)
+    expect([world.starts, world.failures, logs.at(-1)]).toEqual([[], [], `[work-link] ${refOf(1)} dropped: put_off`])
+    world.restart()
+    world.service.open(linkOf(2))
+    expect(world.asked).toEqual(['MPW-1', 'MPW-2'])
+  })
+
   it('takes an answer only for a question', () => {
     world.service.answer(true)
     expect(world.service.status()).toEqual({ isAllowed: false })

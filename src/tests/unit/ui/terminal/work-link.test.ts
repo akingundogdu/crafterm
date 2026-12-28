@@ -5,13 +5,13 @@ const state = vi.hoisted(() => ({ tree: [] as unknown[] }))
 const panes = vi.hoisted(() => new Map<string, unknown>())
 const pushNotification = vi.hoisted(() => vi.fn())
 const commands = vi.hoisted(() => ({ createWorktreeInTerminal: vi.fn(), setTabWorkStatus: vi.fn(), selectPane: vi.fn(), selectPage: vi.fn(), flash: vi.fn() }))
-const promptConfirm = vi.hoisted(() => vi.fn())
+const promptUnasked = vi.hoisted(() => vi.fn())
 const workLinkService = vi.hoisted(() => ({
   prepare: vi.fn(), opened: vi.fn(), shown: vi.fn(), answer: vi.fn(), ready: vi.fn(), onStart: vi.fn(), onAsk: vi.fn(), onReveal: vi.fn(), onFailed: vi.fn()
 }))
 vi.mock('@views/state/spine', () => ({ state, panes, pushNotification, settings: { workStatuses: [{ id: 'progress', title: 'In progress', color: '#f59e0b', action: 'unload' }] } }))
 vi.mock('@views/commands/commands', () => commands)
-vi.mock('@views/components/dialog/confirm', () => ({ promptConfirm }))
+vi.mock('@views/components/dialog/confirm', () => ({ promptUnasked }))
 vi.mock('@services', () => ({ workLinkService }))
 
 const { listenForWorkLinks, onWorkLinkAsk, onWorkLinkFailed, onWorkLinkStart } = await import('@views/terminal/work-link')
@@ -80,15 +80,18 @@ describe('onWorkLinkStart', () => {
 })
 
 describe('the question', () => {
-  it('is shown once however often main asks, needs a click, and its answer goes to main', async () => {
-    let answer = (_isAllowed: boolean): void => {}
-    promptConfirm.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+  it('is shown once however often main asks, and its answer goes to main', async () => {
+    let answer = (_isAllowed: boolean | null): void => {}
+    promptUnasked.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
     const asked = onWorkLinkAsk({ key: 'MPW-105' })
     await onWorkLinkAsk({ key: 'MPW-105' })
-    expect(promptConfirm.mock.calls).toEqual([[expect.objectContaining({ confirmText: 'Always allow', cancelText: 'Not now', isClickOnly: true, message: expect.stringContaining('MPW-105') })]])
+    expect(promptUnasked.mock.calls).toEqual([[expect.objectContaining({ confirmText: 'Always allow', cancelText: 'Not now', message: expect.stringContaining('MPW-105') })]])
     answer(true)
     await asked
-    expect(workLinkService.answer.mock.calls).toEqual([[true]])
+    const again = onWorkLinkAsk({ key: 'MPW-106' })
+    answer(null)
+    await again
+    expect(workLinkService.answer.mock.calls).toEqual([[true], [null]])
   })
 })
 
