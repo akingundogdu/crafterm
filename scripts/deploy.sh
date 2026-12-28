@@ -1,9 +1,17 @@
 #!/usr/bin/env bash
-# Build the latest version and replace the installed /Applications/Crafterm.app.
+# Pull the latest version, build it and replace the installed /Applications/Crafterm.app.
+# Stops when the pull fails.
 # Usage: npm run deploy
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+# Sync first, then start over: the pull can change this file, and bash reads a script
+# while it runs. --synced marks the second run, which is the version just pulled.
+if [[ "${1:-}" != "--synced" ]]; then
+  bash scripts/deploy-sync.sh
+  exec bash scripts/deploy.sh --synced
+fi
 
 APP_NAME="Crafterm"
 DEST="/Applications/${APP_NAME}.app"

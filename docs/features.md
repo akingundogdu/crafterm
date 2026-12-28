@@ -418,7 +418,7 @@ Three process-level layers:
 - **secrets:set/get/delete/available (safeStorage)** — **Verify:** encrypted files; decrypt on get.
 
 ### App version / deploy / iOS / sound / zsh / monaco / todo
-- **app:version/buildInfo/repoGit/buildCounter; deploy:build/killAllPtys/swap/wasUpdating** — **Verify:** version chip; self-update flow + loading overlay.
+- **app:version/buildInfo/repoGit/buildCounter; deploy:build/killAllPtys/swap/wasUpdating** — `scripts/deploy.sh` pulls first (`--ff-only`) and stops when the pull fails. **Verify:** version chip; self-update flow + loading overlay; a checkout behind its upstream deploys the pulled version.
 - **iosWorktree:scriptPath/report/stop; ios:listTargets/listSchemes** — **Verify:** report JSON; targets/schemes enumerate.
 - **sound:play/event; notify (skip if focused, click→focus-pane); zsh:commands; monaco:theme; todo:read/write; backlog:read; ide:open; open-external; markdown:open; shell:revealPath** — **Verify:** each.
 
