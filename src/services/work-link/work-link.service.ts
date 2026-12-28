@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto'
 import type { PaneTerminal } from '@core/services/terminal.manager/terminal.manager.types'
 import { isAtLimit } from '@services/slack/slack-job.service'
-import type { SlackJobPlace, SlackJobReason, SlackJobRepo, SlackSessionCount } from '@services/slack/slack.types'
+import type { SlackJobPlace, SlackJobReason, SlackJobRepo, SlackSessionCount, SlackTicketPanes } from '@services/slack/slack.types'
 import { loadWorkLinks, saveWorkLinks } from './work-link-store.service'
 import { branchOfTicket, parseWorkLink, repoOfTicket, ticketPrompt } from './work-link.utils'
 import type {
@@ -44,6 +44,7 @@ export interface WorkLinkDeps {
   terminal: (paneStableId: string) => PaneTerminal | null
   linkedPanes: (key: string) => string[] // the panes that Claude linked to the ticket
   slackSessions: () => SlackSessionCount
+  slackPanes: (key: string) => SlackTicketPanes
   isShuttingDown: () => boolean
   now: () => number
 }
@@ -148,9 +149,10 @@ export class WorkLinks {
     const repo = repoOfTicket(link.key)
     if (!repo) return this.refuse(link, 'unknown_project')
     const other = [...this.runs.values()].find((run) => run.key === link.key)
-    if (other) {
+    const starting = [...(other ? [other.paneStableId] : []), ...this.deps.slackPanes(link.key).starting]
+    if (starting.length) {
       this.deps.window.show()
-      if (this.deps.window.isReady()) this.deps.window.reveal([other.paneStableId])
+      if (this.deps.window.isReady()) this.deps.window.reveal(starting)
       return this.drop('already_starting', link.ref)
     }
     if (this.runs.size >= WAITING_MAX) return this.refuse(link, 'busy')
@@ -184,6 +186,12 @@ export class WorkLinks {
   async prepare(ref: string, projectPaths: string[]): Promise<WorkLinkPlace | null> {
     const run = this.runs.get(ref)
     if (!run || run.record) return null
+    // A job from Slack may have come since the link was taken. It has the ticket then.
+    if (this.deps.slackPanes(run.key).starting.length) {
+      this.runs.delete(ref)
+      this.drop('already_starting', ref)
+      return null
+    }
     const refused = this.isAllowed !== true ? 'off' : this.isBusy() ? 'busy' : this.record(run) ? null : 'not_stored'
     if (refused) return this.fail(run, refused)
     const branch = branchOfTicket(run.key)
@@ -213,10 +221,25 @@ export class WorkLinks {
 
   // The sessions from Slack count too: the limits are for everything that starts by itself.
   private isBusy(): boolean {
-    const slack = this.deps.slackSessions()
-    const starting = [...this.runs.values()].filter((run) => run.record).length
-    const running = this.saved.filter((r) => r.state === 'running' && this.isClaudeIn(r.paneStableId)).length
-    return isAtLimit({ starting: starting + slack.starting, running: running + slack.running })
+    return isAtLimit(this.sessions(), this.deps.slackSessions())
+  }
+
+  // The sessions that links started: those on their way, and those in which Claude still runs.
+  sessions(): SlackSessionCount {
+    return { starting: this.starting().length, running: this.running().length }
+  }
+
+  // Whether one of them works on the ticket.
+  isTicketOpen(key: string): boolean {
+    return [...this.starting(), ...this.running()].some((session) => session.key === key)
+  }
+
+  private starting(): Run[] {
+    return [...this.runs.values()].filter((run) => run.record)
+  }
+
+  private running(): WorkLinkRecord[] {
+    return this.saved.filter((r) => r.state === 'running' && this.isClaudeIn(r.paneStableId))
   }
 
   private isClaudeIn(paneStableId: string): boolean {
@@ -273,7 +296,7 @@ export class WorkLinks {
   // start that failed left no session, only perhaps a terminal that says why.
   private panesOf(key: string): string[] {
     const own = this.saved.filter((r) => r.key === key && r.state === 'running').map((r) => r.paneStableId)
-    return [...new Set([...own.reverse(), ...this.deps.linkedPanes(key)])]
+    return [...new Set([...own.reverse(), ...this.deps.slackPanes(key).running, ...this.deps.linkedPanes(key)])]
   }
 
   private fail(run: Run, reason: WorkLinkReason): null {

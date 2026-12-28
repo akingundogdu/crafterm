@@ -19,8 +19,10 @@ import type {
   SlackJobStart,
   SlackJobStatus,
   SlackJobStatusTitle,
+  SlackOtherSessions,
   SlackSessionCount,
-  SlackThread
+  SlackThread,
+  SlackTicketPanes
 } from './slack.types'
 
 const POLL_MS = 10_000
@@ -45,9 +47,11 @@ const SHARED: SlackFailureReason[] = ['network', 'rate_limited', 'invalid_auth',
 const STARTING_MAX = 2
 const RUNNING_MAX = 5
 
-// Whether one more session may be started by itself, next to these.
-export const isAtLimit = ({ starting, running }: SlackSessionCount): boolean =>
-  starting >= STARTING_MAX || starting + running >= RUNNING_MAX
+// Whether one more session may be started by itself, next to all of these.
+export function isAtLimit(...counts: SlackSessionCount[]): boolean {
+  const starting = counts.reduce((sum, count) => sum + count.starting, 0)
+  return starting >= STARTING_MAX || counts.reduce((sum, count) => sum + count.running, starting) >= RUNNING_MAX
+}
 
 const backoff = (failures: number): number => Math.min(BACKOFF_MS * 2 ** (failures - 1), BACKOFF_MAX_MS)
 
@@ -113,6 +117,7 @@ interface Run {
 // is on disk before anything happens for it, and none is ever started a second time.
 export class SlackJobs {
   isOn = false
+  others: SlackOtherSessions = { sessions: () => ({ starting: 0, running: 0 }), isTicketOpen: () => false }
   private saved: SlackJobRecord[] = []
   private readonly runs = new Map<string, Run>()
   private readonly ignored = new Set<string>()
@@ -266,6 +271,7 @@ export class SlackJobs {
       channelId,
       sourceKeys,
       paneStableId: randomUUID(),
+      ticket: pointer?.ticket ?? null,
       merges: job?.merges ?? false,
       state: reason ? 'done' : 'accepting',
       at: this.host.now(),
@@ -311,14 +317,32 @@ export class SlackJobs {
     if (this.saved.some((r) => r.sourceKeys.some((key) => sourceKeys.includes(key)))) return 'already_used'
     if (this.isExpired(pointer)) return 'expired'
     const job = await readJob(this.host.api, pointer, { jobTs, ownerId: this.host.config().ownerId, botUserId })
-    return typeof job !== 'string' && isAtLimit(this.sessions()) ? 'busy' : job
+    if (typeof job === 'string') return job
+    if (this.isTicketOpen(job)) return 'ticket_open'
+    return isAtLimit(this.sessions(), this.others.sessions()) ? 'busy' : job
+  }
+
+  private isTicketOpen({ ticket }: SlackJobPointer): boolean {
+    return ticket !== null && this.others.isTicketOpen(ticket)
   }
 
   // The sessions that jobs started: those on their way, and those in which Claude still runs.
   sessions(): SlackSessionCount {
-    const isRunning = ({ state, paneStableId }: SlackJobRecord): boolean =>
-      state === 'running' && this.host.terminal(paneStableId)?.foreground() === 'claude'
-    return { starting: this.runs.size, running: this.saved.filter(isRunning).length }
+    return { starting: this.runs.size, running: this.saved.filter((r) => this.isRunning(r)).length }
+  }
+
+  // Those of them that work on a ticket.
+  panesOf(ticket: string): SlackTicketPanes {
+    const records = this.saved.filter((r) => r.ticket === ticket)
+    const ids = (some: SlackJobRecord[]): string[] => some.map((r) => r.paneStableId)
+    return {
+      starting: ids(records.filter((r) => this.runs.has(r.id))),
+      running: ids(records.filter((r) => this.isRunning(r)))
+    }
+  }
+
+  private isRunning({ state, paneStableId }: SlackJobRecord): boolean {
+    return state === 'running' && this.host.terminal(paneStableId)?.foreground() === 'claude'
   }
 
   private isExpired(job: SlackJobPointer): boolean {
@@ -413,6 +437,11 @@ export class SlackJobs {
     if (!run || run.record.state !== 'starting' || run.isPreparing) return null
     run.isPreparing = true
     if (this.stopIfRevoked(run)) return null
+    // A link may have started its ticket since the job was read.
+    if (this.isTicketOpen(run.job)) {
+      this.fail(run, 'ticket_open')
+      return null
+    }
     const place = await this.deps.place(run.job.repo, run.job.branch, projectPaths).catch(() => 'worktree_failed' as const)
     if (this.host.isQuitting() || this.runs.get(id) !== run || this.stopIfRevoked(run)) return null
     if (typeof place === 'string') {

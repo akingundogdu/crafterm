@@ -23,7 +23,7 @@ export class WorkLinkController extends BaseService {
   private readyContents: object | null = null // of the window that listens
   private readonly service: WorkLinks
 
-  constructor(slack: Pick<SlackController, 'jobSessions'>, windows: MainWindowAccess) {
+  constructor(slack: Pick<SlackController, 'jobSessions' | 'jobPanes' | 'heed'>, windows: MainWindowAccess) {
     super()
     this.service = new WorkLinks({
       statePath: workLinkStatePath,
@@ -45,9 +45,11 @@ export class WorkLinkController extends BaseService {
       terminal: terminal.terminalOfPane,
       linkedPanes: (key) => panesOfTicket(pmTicketDir(), key),
       slackSessions: () => slack.jobSessions(),
+      slackPanes: (key) => slack.jobPanes(key),
       isShuttingDown: terminal.isDraining,
       now: Date.now
     })
+    slack.heed(this.service)
   }
 
   register(): void {

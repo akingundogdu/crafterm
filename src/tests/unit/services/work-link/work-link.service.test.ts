@@ -4,7 +4,7 @@ import { join } from 'path'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { newPromptState } from '@core/services/terminal.manager/terminal.manager.utils'
 import type { PaneTerminal } from '@core/services/terminal.manager/terminal.manager.types'
-import type { SlackJobPlace, SlackJobReason } from '@services/slack/slack.types'
+import type { SlackJobPlace, SlackJobReason, SlackTicketPanes } from '@services/slack/slack.types'
 import { WorkLinks } from '@services/work-link/work-link.service'
 import type { WorkLinkFailure, WorkLinkSavedState, WorkLinkStart } from '@services/work-link/work-link.types'
 
@@ -21,6 +21,7 @@ class World {
   place: SlackJobPlace | SlackJobReason = { path: '/repos/pianopal', base: 'abc' }
   onPlace: () => void = () => {}
   slack = { starting: 0, running: 0 }
+  slackPanes: SlackTicketPanes = { starting: [], running: [] }
   linked: string[] = []
   readonly starts: WorkLinkStart[] = []
   readonly asked: string[] = []
@@ -60,6 +61,7 @@ class World {
       terminal: (id) => this.terminal(id),
       linkedPanes: () => this.linked,
       slackSessions: () => this.slack,
+      slackPanes: () => this.slackPanes,
       isShuttingDown: () => this.isShuttingDown,
       now: Date.now
     })
@@ -297,6 +299,38 @@ describe('the limits', () => {
   it.each([[{ starting: 2, running: 0 }], [{ starting: 0, running: 5 }], [{ starting: 1, running: 4 }]])('count the sessions from Slack: %j', async (slack) => {
     world.slack = slack
     expect(await prepare(1)).toBe(false)
+  })
+})
+
+describe('a job from Slack', () => {
+  beforeEach(() => void world.service.setAllowed(true))
+
+  it('that starts the ticket is shown instead, and a running one is offered', () => {
+    world.slackPanes = { starting: ['job-pane'], running: [] }
+    world.service.open(linkOf(1))
+    expect([world.starts, world.revealed]).toEqual([[], [['job-pane']]])
+    world.slackPanes = { starting: [], running: ['job-pane'] }
+    world.service.open(linkOf(2, 'MPW-2'))
+    expect(world.starts).toEqual([{ ref: refOf(2), paneStableIds: ['job-pane'] }])
+  })
+
+  it('that took the ticket after the link did keeps it', async () => {
+    world.service.open(linkOf(1))
+    world.slackPanes = { starting: ['job-pane'], running: [] }
+    expect(await world.service.prepare(refOf(1), PATHS)).toBeNull()
+    expect([world.placed, world.failures, logs.at(-1)]).toEqual([[], [], `[work-link] ${refOf(1)} dropped: already_starting`])
+  })
+
+  it('learns which tickets links started, and how many', async () => {
+    world.service.open(linkOf(1))
+    expect([world.service.isTicketOpen('MPW-1'), world.service.sessions()]).toEqual([false, { starting: 0, running: 0 }])
+    const place = await world.service.prepare(refOf(1), PATHS)
+    expect([world.service.isTicketOpen('MPW-1'), world.service.sessions()]).toEqual([true, { starting: 1, running: 0 }])
+    world.foreground.set(place?.paneStableId ?? '', 'claude')
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect([world.service.isTicketOpen('MPW-1'), world.service.sessions()]).toEqual([true, { starting: 0, running: 1 }])
+    world.foreground.clear()
+    expect([world.service.isTicketOpen('MPW-1'), world.service.isTicketOpen('MPW-2')]).toEqual([false, false])
   })
 })
 

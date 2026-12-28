@@ -125,6 +125,7 @@ export type SlackJobReason =
   | 'not_owner'
   | 'source_unreadable'
   | 'already_used'
+  | 'ticket_open' // a session that a link in the browser started works on its ticket
   | 'unknown_repo'
   | 'busy'
   | 'worktree_failed'
@@ -145,6 +146,7 @@ export interface SlackJobRecord {
   channelId: string
   sourceKeys: string[] // channel and timestamp of the owner's messages: one job each
   paneStableId: string
+  ticket: string | null // the key of its ticket, if the job named one
   merges: boolean
   state: 'accepting' | 'starting' | 'running' | 'done'
   at: number
@@ -170,6 +172,18 @@ export interface SlackJobPlace {
 export interface SlackSessionCount {
   starting: number
   running: number
+}
+
+// The sessions that something else than Slack starts, as far as jobs have to know of them.
+export interface SlackOtherSessions {
+  sessions: () => SlackSessionCount
+  isTicketOpen: (ticket: string) => boolean // a session of it starts or runs
+}
+
+// Where the sessions of the jobs with a ticket are.
+export interface SlackTicketPanes {
+  starting: string[]
+  running: string[]
 }
 
 // A configured work status, by which main reads that name.

@@ -43,6 +43,7 @@ const call = (name: string, payload?: unknown, event?: unknown): unknown => hand
 let dir = ''
 let main: { webContents: object } | null
 let controller: InstanceType<typeof WorkLinkController>
+const slack = { jobSessions: () => ({ starting: 0, running: 0 }), jobPanes: () => ({ starting: [], running: [] }), heed: vi.fn() }
 const windows = { getMain: () => main, create: vi.fn(), show: vi.fn() }
 
 beforeEach(() => {
@@ -52,7 +53,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   system.whenReady = new Promise((resolve) => (system.ready = resolve))
   main = null
-  controller = new WorkLinkController({ jobSessions: () => ({ starting: 0, running: 0 }) }, windows)
+  controller = new WorkLinkController(slack, windows)
 })
 afterEach(() => {
   controller.dispose()
@@ -62,6 +63,11 @@ afterEach(() => {
 })
 
 describe('WorkLinkController', () => {
+  it('has Slack count its sessions', () => {
+    expect(slack.heed.mock.calls).toEqual([[expect.objectContaining({ sessions: expect.any(Function), isTicketOpen: expect.any(Function) })]])
+    expect(slack.heed.mock.calls[0][0].sessions()).toEqual({ starting: 0, running: 0 })
+  })
+
   it('takes the link that starts the app, once the app and its window are ready', async () => {
     controller.register()
     call('setAllowed', { isAllowed: true })
