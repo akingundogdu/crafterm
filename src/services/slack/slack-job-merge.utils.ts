@@ -35,7 +35,7 @@ const TURKISH_DESCRIBES = /m(?:[ae](?:z|di\p{L}{0,3}|mis\p{L}{0,3})|[iu]yor\p{L}
 const FORBIDS = /^ ?(?:not|no|never)(?: |$)|(?:^| )(?:do|must|should|shall|may|to) (?:not|never)(?: |$)/
 // ...or are about merging, or about work that is not ready for it.
 const ABOUT_MERGING =
-  /^(?:ship|merg|releas|deploy|publish|yayin|canli|pull|hazir|bitme|tamamlan)|^(?:live|main|prod(?:a|da|uction)?|pr|ready|done|finished)$/
+  /^(?:ship|merg|releas|deploy|publish|yayin|canli|pull|hazir|bitme|tamamlan)|^(?:live|main|prod(?:a|da|uda|uction)?|pr|ready|done|finished)$/
 // "gecerse", "gecince", "gectiginde", and "demodan sonra".
 const TURKISH_CONDITION = /(?:(?:[rz]s|ys)[ae]|[iu]nc[ae]|[dt][iu]g[iu]\p{L}*d[ae])$/u
 const TURKISH_AFTER = /\p{L}[dt][ae]n sonra(?!\p{L})/u
@@ -69,9 +69,10 @@ const REQUEST = new RegExp(
 
 // "kaldirir misin": a verb in the aorist, and the word before it, right before the question word.
 // "yapmaz misin" is none.
-const POLITE_TURKISH = /(?<!\p{L})((?:\p{L}+ )?\p{L}*[aeiou]r) m[iu]s[iu]n(?:iz)?(?!\p{L})/gu
+const POLITE_TURKISH = /(?<!\p{L})((?:\p{L}+ )?\p{L}*[aeiou]r) m[iu]s[iu]n(?:[iu]z)?(?!\p{L})/gu
 const POLITE_ENGLISH =
-  /^\s*(?:(?:hey|hi|ok|okay|so|and|then|also|please) )*(?:can|could|would|will) you (?:(?:please|also|just|then) )*(?!(?:not|never)(?: |$))/
+  /^\s*(?:(?:hey|hi|ok|okay|so|and|then|also|please) )*(?:can|could|would|will) you (?!(?:(?:please|also|just|then) )*(?:not|never)(?: |$))/
+const FILLERS = /^(?:(?:please|also|just|then) )+/
 // No request for work: a look, an answer, a wait or a check that comes first, the merge itself, and
 // words that only end like a verb.
 const NO_TASK_TURKISH =
@@ -101,20 +102,22 @@ function asksPolitely(clauses: string[]): boolean {
   const first = clauses.findIndex((clause) => POLITE_ENGLISH.test(clause))
   if (first < 0) return false
   return clauses.slice(first).every((clause) => {
-    const asked = clause.replace(POLITE_ENGLISH, '').trim()
+    const asked = clause.replace(POLITE_ENGLISH, '').trim().replace(FILLERS, '')
     return !NO_TASK_ENGLISH.test(asked) && !QUESTION_ENGLISH.test(asked) && !isAboutMerging(asked.split(' ')[0])
   })
 }
 
 // The message with each polite request for the work as a plain one: without its question word, and
-// with a full stop for the question mark right after it. Every other question stays one.
+// with a full stop for the question mark right after it. Every other question stays one, and so
+// does the end of the message.
 function withPlainRequests(text: string): string {
-  return text.replace(SENTENCE_PART, (part) => {
+  return text.replace(SENTENCE_PART, (part, at: number) => {
     const isAsked = part.endsWith('?')
     const pieces = (isAsked ? part.slice(0, -1) : part).split(CLAUSE)
     const plainPieces = pieces.map(withoutPoliteWord)
     const isPolite = plainPieces.at(-1) !== pieces.at(-1) || asksPolitely(pieces.filter((_, i) => i % 2 === 0))
-    return plainPieces.join('') + (isAsked ? (isPolite ? '.' : '?') : '')
+    const isLast = !text.slice(at + part.length).trim()
+    return plainPieces.join('') + (isAsked ? (isPolite && !isLast ? '.' : '?') : '')
   })
 }
 
