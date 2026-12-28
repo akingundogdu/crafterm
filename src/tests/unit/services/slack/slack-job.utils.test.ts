@@ -336,7 +336,7 @@ describe('asksToMerge', () => {
 })
 
 describe('namesCrafterm', () => {
-  it.each([['crafterm: fix it'], ["Crafterm'de yap"], ['CRAFTERM’DE yap'], ['craftermde yap'], ["crafterm'ın içinde yap"], ['do it in Crafterm.'], ['(crafterm)'], ['Ekran açılmıyor, crafterm’de düzelt'], ["crafterm'de düzelt ama merge etme"], ["crafterm'de düzelt ve merge etme"], ["fix it in crafterm and don't merge"], ['fix it in crafterm this time'], ["crafterm'de ödeme hatasını düzelt"], ['Why is it red? Fix it in crafterm.'], ["crafterm'de düzeltir misin?"], ["şunu crafterm'de yapar mısın"], ["crafterm'de düzeltebilir misin lütfen?"], ["login açılmıyor, crafterm'de düzeltir misiniz?"], ["crafterm'de inceleyip, düzeltir misin?"], ["can you fix this in crafterm?"], ["could you please fix the login in crafterm?"], ["Would you fix this in crafterm"]])(
+  it.each([['crafterm: fix it'], ["Crafterm'de yap"], ['CRAFTERM’DE yap'], ['craftermde yap'], ["crafterm'ın içinde yap"], ['do it in Crafterm.'], ['(crafterm)'], ['Ekran açılmıyor, crafterm’de düzelt'], ["crafterm'de düzelt ama merge etme"], ["crafterm'de düzelt ve merge etme"], ["fix it in crafterm and don't merge"], ['fix it in crafterm this time'], ["crafterm'de ödeme hatasını düzelt"], ['Why is it red? Fix it in crafterm.'], ["crafterm'de düzeltir misin?"], ["crafterm'de oluşturur musun?"], ["crafterm'de oluşturur musunuz?"], ["crafterm'de listeyi oluşturur musunuz lütfen?"], ["şunu crafterm'de yapar mısın"], ["crafterm'de düzeltebilir misin lütfen?"], ["login açılmıyor, crafterm'de düzeltir misiniz?"], ["crafterm'de inceleyip, düzeltir misin?"], ["can you fix this in crafterm?"], ["could you please fix the login in crafterm?"], ["Would you fix this in crafterm"]])(
     'yes: %s',
     (text) => {
       expect(namesCrafterm(text)).toBe(true)
@@ -370,6 +370,8 @@ describe('namesCrafterm', () => {
     ["crafterm ne zaman çıkıyor"],
     ["crafterm'de yapmasan olur mu?"],
     ["crafterm'de mi düzeltir misin?"],
+    ["crafterm'de oluşturmaz mısınız?"],
+    ["crafterm'i biliyor musunuz?"],
     ["crafterm'de düzeltir misin, yoksa cloud mu?"],
     ["crafterm'i açıklar mısın?"],
     ["can you explain what happens in crafterm?"],

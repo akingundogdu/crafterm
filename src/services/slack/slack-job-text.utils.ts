@@ -74,7 +74,7 @@ const ENGLISH_END = /(?:^| )(?:\p{L}*time|name|theme|home|game|same|some|come|re
 const ASKING = /(?:^| )(?:m[iu](?:sin|sun|yiz|yuz|yim|yum|dir|dur)?|nedir|neden|nasil|kac|ne zaman|ne kadar)(?: |$)|^(?:what|whats|why|how|who|where|does|did|is|are)(?: |$)/
 
 // The usual way to ask for work: "crafterm'de düzeltir misin?", "can you fix this in crafterm?".
-const POLITE_TURKISH = /\p{L}r m[iu]s[iu]n(?:iz)?(?: (?:lutfen|acaba))?$/u
+const POLITE_TURKISH = /\p{L}r m[iu]s[iu]n(?:[iu]z)?(?: (?:lutfen|acaba))?$/u
 const POLITE_ENGLISH = /^(?:(?:hey|hi|please|so|and) )?(?:can|could|would|will) you (?=\p{L})/u
 // Asking for an answer, or which of two places to take, is no request for work.
 const ASKS_TO_KNOW = /(?:^| )(?:explain|tell|say|see|know|remember|anlat\p{L}*|acikla\p{L}*|soyle\p{L}*|bilir|gorur|hatirla\p{L}*|or|yoksa|veya)(?: |$)/u
