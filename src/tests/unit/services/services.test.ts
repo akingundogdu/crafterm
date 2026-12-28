@@ -224,7 +224,7 @@ const ENTRIES: Entry[] = [
   { ns: 'workLink', method: 'ready', kind: 'invoke', channel: 'workLink:ready', args: [], payload: undefined },
   { ns: 'workLink', method: 'prepare', kind: 'invoke', channel: 'workLink:prepare', args: ['r', ['/r']], payload: { ref: 'r', projectPaths: ['/r'] } },
   { ns: 'workLink', method: 'opened', kind: 'invoke', channel: 'workLink:opened', args: ['r', true], payload: { ref: 'r', isOk: true } },
-  { ns: 'workLink', method: 'shown', kind: 'invoke', channel: 'workLink:shown', args: ['r'], payload: { ref: 'r' } },
+  { ns: 'workLink', method: 'shown', kind: 'invoke', channel: 'workLink:shown', args: ['r', true], payload: { ref: 'r', isPoppedOut: true } },
   { ns: 'workLink', method: 'onAsk', kind: 'listen', channel: 'workLink:ask', args: [cb] },
   { ns: 'workLink', method: 'onStart', kind: 'listen', channel: 'workLink:start', args: [cb] },
   { ns: 'workLink', method: 'onReveal', kind: 'listen', channel: 'workLink:reveal', args: [cb] },

@@ -1,9 +1,12 @@
 import type { SavedNode } from '@repositories/state.types'
 import { flash, selectPage, selectPane } from '@views/commands/commands'
 import { promptUnasked } from '@views/components/dialog/confirm'
-import { panes, pushNotification, state } from '@views/state/spine'
+import { panes, poppedOut, pushNotification, settings, state } from '@views/state/spine'
 import { allTabs, tabHasPane } from '@views/tree/tree'
-import { workLinkService } from '@services'
+import type { TabNode } from '@views/types/types'
+import { findWorkStatus, resolveWorkStatuses } from '@views/work-status/work-status'
+import { isDoneTitle } from '@models/done-status'
+import { terminalService, workLinkService } from '@services'
 import type { WorkLinkFailure, WorkLinkStart } from '@services/work-link/work-link.types'
 import { UITexts } from '@texts'
 import { openBackgroundSession, worktreeProjects } from './background-session'
@@ -12,31 +15,44 @@ import { openBackgroundSession, worktreeProjects } from './background-session'
 // decides about it; this module shows the ticket's open session or opens a new one.
 const copy = UITexts.WorkLink
 
-const hasPane = (node: SavedNode, stableId: string): boolean =>
-  node.type === 'leaf' ? node.stableId === stableId : node.children.some((child) => hasPane(child, stableId))
+// Whether loading the node brings back the Claude session of the pane.
+const hasSession = (node: SavedNode, stableId: string): boolean =>
+  node.type === 'leaf'
+    ? node.stableId === stableId && node.claude === true
+    : node.children.some((child) => hasSession(child, stableId))
 
-// Shows the first of these panes that is in the sidebar. One that is not loaded is loaded; an
-// archived one is not open.
-function showSession(paneStableIds: string[]): boolean {
-  const tabs = allTabs(state.tree).filter((tab) => tab.status !== 'archived')
+function isMarkedDone({ markedStatus }: TabNode): boolean {
+  const status = markedStatus && findWorkStatus(resolveWorkStatuses(settings.workStatuses), markedStatus)
+  return !!status && isDoneTitle(status.title)
+}
+
+// Shows the first of these panes that is in the sidebar, in the window it is in. One that is not
+// loaded is loaded; one that is archived or marked as done is no open session.
+function showSession(paneStableIds: string[]): 'main' | 'popout' | null {
+  const tabs = allTabs(state.tree).filter((tab) => tab.status !== 'archived' && !isMarkedDone(tab))
   for (const stableId of paneStableIds) {
     const pane = [...panes.values()].find((p) => p.stableId === stableId)
     if (pane && tabs.some((tab) => tabHasPane(tab, pane.id))) {
+      if (poppedOut.has(pane.id)) {
+        terminalService.popoutFocus(pane.id)
+        return 'popout'
+      }
       selectPane(pane.id)
-      return true
+      return 'main'
     }
     for (const tab of tabs) {
-      const page = tab.pages.find(({ dormantRoot }) => dormantRoot && hasPane(dormantRoot, stableId))
+      const page = tab.pages.find(({ dormantRoot }) => dormantRoot && hasSession(dormantRoot, stableId))
       if (!page) continue
       selectPage(tab.id, page.id)
-      return true
+      return 'main'
     }
   }
-  return false
+  return null
 }
 
 export async function onWorkLinkStart({ ref, paneStableIds }: WorkLinkStart): Promise<void> {
-  if (showSession(paneStableIds)) return workLinkService.shown(ref)
+  const shownIn = showSession(paneStableIds)
+  if (shownIn) return workLinkService.shown(ref, shownIn === 'popout')
   const projects = worktreeProjects()
   const place = await workLinkService.prepare(ref, projects.map((p) => p.path))
   const project = place && projects.find((p) => p.path === place.path)

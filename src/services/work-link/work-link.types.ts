@@ -14,7 +14,9 @@ export type WorkLinkDrop =
   | 'bad_ref'
   | 'known_ref'
   | 'already_starting'
-  | 'question_open' // the question whether links may start sessions waits for its answer
+  | 'just_shown' // the ticket's session was shown a moment ago
+  | 'just_told' // so was the message
+  | 'question_open' // the question for this ticket waits for its answer
   | 'declined'
   | 'put_off' // the question was closed without an answer
   | 'quitting'
@@ -23,6 +25,7 @@ export type WorkLinkDrop =
 export type WorkLinkReason =
   | 'off'
   | 'unknown_project'
+  | 'question_open' // the question whether links may start sessions waits, for another ticket
   | 'busy'
   | 'not_stored'
   | 'window_silent' // the window never took the link

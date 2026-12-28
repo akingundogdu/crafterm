@@ -22,6 +22,25 @@ const START_TIMEOUT_MS = 15 * 60_000
 const WAITING_MAX = 10 // links the window has not answered yet
 const UNTOLD_MAX = 20
 const KEPT_MAX = 2_000
+const REPEAT_MS = 30_000 // the same message or the same session is shown once in this time
+const REFUSALS_MAX = 5 // different messages in that time
+const RESTORE_MS = 60_000 // until Claude runs again in a terminal that was opened again
+
+// What was shown lately. Any page can open one link after the other.
+class Lately {
+  private readonly shownAt = new Map<string, number>()
+
+  constructor(private readonly max = Infinity) {}
+
+  has(what: string, now: number): boolean {
+    for (const [key, at] of this.shownAt) if (now - at >= REPEAT_MS) this.shownAt.delete(key)
+    return this.shownAt.has(what) || this.shownAt.size >= this.max
+  }
+
+  add(what: string, now: number): void {
+    this.shownAt.set(what, now)
+  }
+}
 
 // The main window, as far as a link needs it.
 export interface WorkLinkWindow {
@@ -72,6 +91,9 @@ export class WorkLinks {
   private readonly runs = new Map<string, Run>()
   private question: WorkLink | null = null
   private untold: WorkLinkFailure[] = []
+  private readonly sessionsShown = new Lately()
+  private readonly refusalsTold = new Lately(REFUSALS_MAX)
+  private isUnsaved = false
   private timer: NodeJS.Timeout | null = null
   private isStopped = false
 
@@ -85,13 +107,15 @@ export class WorkLinks {
     this.deps.removeAllPrompts()
     const interrupted = links.filter((link) => link.state === 'starting')
     for (const record of interrupted) {
-      record.state = 'done'
-      this.refuse(record, 'interrupted')
+      // Its terminal may be there, with Claude in it.
+      record.state = 'running'
+      this.tell(record, 'interrupted')
     }
     if (interrupted.length) this.persist()
   }
 
   dispose(): void {
+    if (this.isUnsaved) this.persist()
     this.isStopped = true
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
@@ -101,13 +125,14 @@ export class WorkLinks {
     return { isAllowed: this.isAllowed === true }
   }
 
-  // Off holds whatever the disk says; on is refused when it cannot be saved.
+  // Off holds whatever the disk says, and is saved as soon as that works; on is refused when it
+  // cannot be saved.
   setAllowed(isAllowed: boolean): boolean {
     const previous = this.isAllowed
     this.isAllowed = isAllowed
-    if (this.persist() || !isAllowed) return true
-    this.isAllowed = previous
-    return false
+    if (this.persist()) return true
+    if (isAllowed) this.isAllowed = previous
+    return !isAllowed
   }
 
   // An address that the system handed to Crafterm. Any page can have opened it.
@@ -117,11 +142,11 @@ export class WorkLinks {
     if (typeof link === 'string') return this.drop(link)
     const { ref, key } = link
     if (this.runs.has(ref) || this.saved.some((r) => r.ref === ref)) return this.drop('known_ref', ref)
-    this.deps.window.open()
     if (this.isAllowed === false) return this.refuse(link, 'off')
     if (!repoOfTicket(key)) return this.refuse(link, 'unknown_project')
+    if (this.question && !this.isAllowed) return this.question.key === key ? this.drop('question_open', ref) : this.refuse(link, 'question_open')
+    this.deps.window.open()
     if (this.isAllowed) return this.begin(link)
-    if (this.question) return this.drop('question_open', ref)
     this.question = link
     this.deps.window.show()
     this.tick()
@@ -148,11 +173,13 @@ export class WorkLinks {
   private begin(link: WorkLink): void {
     const repo = repoOfTicket(link.key)
     if (!repo) return this.refuse(link, 'unknown_project')
+    if (this.sessionsShown.has(link.key, this.deps.now())) return this.drop('just_shown', link.ref)
     const other = [...this.runs.values()].find((run) => run.key === link.key)
     const starting = [...(other ? [other.paneStableId] : []), ...this.deps.slackPanes(link.key).starting]
     if (starting.length) {
       this.deps.window.show()
       if (this.deps.window.isReady()) this.deps.window.reveal(starting)
+      this.useUp(link, starting[0])
       return this.drop('already_starting', link.ref)
     }
     if (this.runs.size >= WAITING_MAX) return this.refuse(link, 'busy')
@@ -172,13 +199,27 @@ export class WorkLinks {
     this.tick()
   }
 
-  // The window found an open session of the ticket and shows it.
-  shown(ref: string): void {
+  // The window found an open session of the ticket and shows it, or its own window did.
+  shown(ref: string, isPoppedOut: boolean): void {
     const run = this.runs.get(ref)
     if (!run || run.record) return
     this.runs.delete(ref)
-    this.deps.window.show()
+    if (!isPoppedOut) this.deps.window.show()
+    this.useUp(run, run.paneStableId)
     this.log(ref, 'open session shown')
+  }
+
+  // The link showed a session. It does so once, and the ticket's next link not at once.
+  private useUp({ ref, key }: WorkLink, paneStableId: string): void {
+    this.sessionsShown.add(key, this.deps.now())
+    this.saved = this.kept([...this.saved, { ref, key, paneStableId, state: 'done', at: this.deps.now() }])
+    this.persist()
+  }
+
+  // The newest records. Those of sessions stay before those that only say that a link was used.
+  private kept(records: WorkLinkRecord[]): WorkLinkRecord[] {
+    let extra = records.length - KEPT_MAX
+    return records.filter((r) => r.state !== 'done' || extra-- <= 0).slice(-KEPT_MAX)
   }
 
   // The ticket has no open session here. Returns where to create the worktree, once per link, or
@@ -251,7 +292,7 @@ export class WorkLinks {
     const { ref, key, paneStableId, at } = run
     const record: WorkLinkRecord = { ref, key, paneStableId, state: 'starting', at }
     const previous = this.saved
-    this.saved = [...previous, record].slice(-KEPT_MAX)
+    this.saved = this.kept([...previous, record])
     if (this.persist()) {
       run.record = record
       return true
@@ -263,6 +304,7 @@ export class WorkLinks {
   // One round: what the window still has to hear, and how far each start is.
   private tick(): void {
     if (this.isQuitting()) return
+    if (this.isUnsaved) this.persist()
     const { window } = this.deps
     if (window.isReady()) {
       for (const failure of this.untold.splice(0)) window.failed(failure)
@@ -293,10 +335,17 @@ export class WorkLinks {
   }
 
   // Where a session of the ticket may be open: started here, newest first, or linked by Claude. A
-  // start that failed left no session, only perhaps a terminal that says why.
+  // start that failed left no session, only perhaps a terminal that says why. A terminal in which
+  // Claude ended is none either; one that is not loaded resumes Claude, and may just be doing so.
   private panesOf(key: string): string[] {
     const own = this.saved.filter((r) => r.key === key && r.state === 'running').map((r) => r.paneStableId)
-    return [...new Set([...own.reverse(), ...this.deps.slackPanes(key).running, ...this.deps.linkedPanes(key)])]
+    const all = new Set([...own.reverse(), ...this.deps.slackPanes(key).running, ...this.deps.linkedPanes(key)])
+    return [...all].filter((id) => !this.hasClaudeEnded(id))
+  }
+
+  private hasClaudeEnded(paneStableId: string): boolean {
+    const terminal = this.deps.terminal(paneStableId)
+    return terminal !== null && terminal.foreground() !== 'claude' && this.deps.now() - terminal.startedAt > RESTORE_MS
   }
 
   private fail(run: Run, reason: WorkLinkReason): null {
@@ -312,11 +361,20 @@ export class WorkLinks {
       run.record.state = state
       this.persist()
     }
-    if (reason) this.refuse(run, reason)
-    else this.log(run.ref, 'started')
+    if (!reason) return this.log(run.ref, 'started')
+    if (run.record) this.tell(run, reason)
+    else this.refuse(run, reason)
   }
 
-  private refuse({ ref, key }: WorkLink, reason: WorkLinkReason): void {
+  // Nothing was started for the link, so there may be any number of these.
+  private refuse(link: WorkLink, reason: WorkLinkReason): void {
+    const what = `${link.key} ${reason}`
+    if (this.refusalsTold.has(what, this.deps.now())) return this.drop('just_told', link.ref)
+    this.refusalsTold.add(what, this.deps.now())
+    this.tell(link, reason)
+  }
+
+  private tell({ ref, key }: WorkLink, reason: WorkLinkReason): void {
     console.warn(`[work-link] ${ref} failed: ${reason}`)
     this.untold = [...this.untold, { key, reason }].slice(-UNTOLD_MAX)
     if (this.deps.window.isReady()) for (const failure of this.untold.splice(0)) this.deps.window.failed(failure)
@@ -334,11 +392,13 @@ export class WorkLinks {
   private persist(): boolean {
     try {
       saveWorkLinks(this.deps.statePath(), { isAllowed: this.isAllowed, links: this.saved })
-      return true
+      this.isUnsaved = false
     } catch {
-      console.warn('[work-link] state not saved')
-      return false
+      if (!this.isUnsaved) console.warn('[work-link] state not saved')
+      this.isUnsaved = true
+      this.schedule() // tried again
     }
+    return !this.isUnsaved
   }
 
   private isQuitting(): boolean {
@@ -346,7 +406,7 @@ export class WorkLinks {
   }
 
   private schedule(): void {
-    if (this.timer || this.isStopped || !(this.runs.size || this.question || this.untold.length)) return
+    if (this.timer || this.isStopped || !(this.runs.size || this.question || this.untold.length || this.isUnsaved)) return
     this.timer = setTimeout(() => {
       this.timer = null
       this.tick()

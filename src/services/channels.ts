@@ -586,7 +586,7 @@ export const channels = {
   [Channel.WorkLink.Ready]: rpc<void, void>(),
   [Channel.WorkLink.Prepare]: rpc<{ ref: string; projectPaths: string[] }, WorkLinkPlace | null>(),
   [Channel.WorkLink.Opened]: rpc<{ ref: string; isOk: boolean }, void>(),
-  [Channel.WorkLink.Shown]: rpc<{ ref: string }, void>(),
+  [Channel.WorkLink.Shown]: rpc<{ ref: string; isPoppedOut: boolean }, void>(),
   [Channel.WorkLink.Ask]: evt<{ key: string }>(),
   [Channel.WorkLink.Start]: evt<WorkLinkStart>(),
   [Channel.WorkLink.Reveal]: evt<{ paneStableIds: string[] }>(),

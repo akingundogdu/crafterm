@@ -11,7 +11,7 @@ class WorkLinkClient extends BaseClient {
   ready = () => this.call(Channel.WorkLink.Ready)
   prepare = (ref: string, projectPaths: string[]) => this.call(Channel.WorkLink.Prepare, { ref, projectPaths })
   opened = (ref: string, isOk: boolean) => this.call(Channel.WorkLink.Opened, { ref, isOk })
-  shown = (ref: string) => this.call(Channel.WorkLink.Shown, { ref })
+  shown = (ref: string, isPoppedOut: boolean) => this.call(Channel.WorkLink.Shown, { ref, isPoppedOut })
   onAsk = (cb: (link: { key: string }) => void) => this.listen(Channel.WorkLink.Ask, cb)
   onStart = (cb: (start: WorkLinkStart) => void) => this.listen(Channel.WorkLink.Start, cb)
   onReveal = (cb: (target: { paneStableIds: string[] }) => void) => this.listen(Channel.WorkLink.Reveal, cb)

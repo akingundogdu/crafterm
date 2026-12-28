@@ -30,6 +30,7 @@ class World {
   readonly prompts = new Map<string, string>()
   readonly placed: unknown[][] = []
   readonly foreground = new Map<string, string>() // of the open terminals
+  startedAt = 0 // of every terminal
   readonly opened = vi.fn()
   readonly shown = vi.fn()
   readonly removeAllPrompts = vi.fn()
@@ -72,7 +73,7 @@ class World {
   private terminal(id: string): PaneTerminal | null {
     const foreground = this.foreground.get(id)
     if (!foreground) return null
-    return { startedAt: 0, foreground: () => foreground, write: () => {}, dismiss: () => {}, prompt: newPromptState }
+    return { startedAt: this.startedAt, foreground: () => foreground, write: () => {}, dismiss: () => {}, prompt: newPromptState }
   }
 
   saved(): WorkLinkSavedState {
@@ -113,8 +114,8 @@ afterEach(() => {
 describe('the first link', () => {
   it('asks once, and starts at once after "Always allow", also after a restart', async () => {
     world.service.open(linkOf(1))
-    world.service.open(linkOf(2))
-    expect([world.asked, world.starts]).toEqual([['MPW-1'], []])
+    world.service.open(linkOf(2, 'MPW-1'))
+    expect([world.asked, world.starts, world.failures]).toEqual([['MPW-1'], [], []])
     expect(world.shown).toHaveBeenCalled()
     expect(logs).toContain(`[work-link] ${refOf(2)} dropped: question_open`)
 
@@ -146,6 +147,15 @@ describe('the first link', () => {
     world.restart()
     world.service.open(linkOf(2))
     expect(world.asked).toEqual(['MPW-1', 'MPW-2'])
+  })
+
+  it('says so to a link of another ticket while the question is open', () => {
+    world.service.open(linkOf(1))
+    world.service.open(linkOf(2))
+    expect([world.asked, world.starts, world.failures]).toEqual([['MPW-1'], [], [{ key: 'MPW-2', reason: 'question_open' }]])
+    world.service.setAllowed(true)
+    world.service.open(linkOf(3))
+    expect(world.starts).toMatchObject([{ ref: refOf(3) }])
   })
 
   it('takes an answer only for a question', () => {
@@ -210,6 +220,19 @@ describe('a link', () => {
     expect([world.starts, world.failures, world.opened.mock.calls]).toEqual([[], [], []])
   })
 
+  it('that is refused opens no window, and says why once in a while', async () => {
+    for (const n of [1, 2, 3]) world.service.open(linkOf(n, 'XYZ-1'))
+    world.service.setAllowed(false)
+    for (const n of [4, 5]) world.service.open(linkOf(n, 'MPW-1'))
+    expect(world.failures).toEqual([{ key: 'XYZ-1', reason: 'unknown_project' }, { key: 'MPW-1', reason: 'off' }])
+    expect(world.opened).not.toHaveBeenCalled()
+    for (let n = 10; n < 100; n++) world.service.open(linkOf(n))
+    expect(world.failures).toHaveLength(5)
+    await vi.advanceTimersByTimeAsync(30_000)
+    world.service.open(linkOf(6, 'MPW-1'))
+    expect(world.failures).toHaveLength(6)
+  })
+
   it('of an unknown project shows a message', () => {
     world.service.open(linkOf(1, 'XYZ-1'))
     expect([world.starts, world.failures]).toEqual([[], [{ key: 'XYZ-1', reason: 'unknown_project' }]])
@@ -236,11 +259,56 @@ describe('a link', () => {
     world.service.open(linkOf(2, 'MPW-105'))
     expect(world.starts.at(-1)).toEqual({ ref: refOf(2), paneStableIds: [pane, 'linked-pane'] })
     world.shown.mockClear()
-    world.service.shown(refOf(2))
+    world.service.shown(refOf(2), false)
     expect(world.shown).toHaveBeenCalledTimes(1)
     expect(await world.service.prepare(refOf(2), PATHS)).toBeNull()
     await vi.advanceTimersByTimeAsync(3_000)
     expect([world.placed.length, world.starts.length, vi.getTimerCount()]).toEqual([1, 2, 0])
+  })
+
+  it('does not raise the main window over the one of its own that the session is in', async () => {
+    world.linked = ['p']
+    world.service.open(linkOf(1))
+    world.service.shown(refOf(1), true)
+    expect([world.shown.mock.calls.length, logs.at(-1)]).toEqual([0, `[work-link] ${refOf(1)} open session shown`])
+  })
+
+  it('that showed a session is used up, and the session is not shown again at once', async () => {
+    world.linked = ['p']
+    world.service.open(linkOf(1, 'MPW-105'))
+    world.service.shown(refOf(1), false)
+    for (const n of [1, 2, 3]) world.service.open(linkOf(n, 'MPW-105'))
+    expect([world.starts.length, world.shown.mock.calls.length]).toEqual([1, 1])
+    expect(logs.slice(-3)).toEqual([
+      `[work-link] ${refOf(1)} dropped: known_ref`,
+      `[work-link] ${refOf(2)} dropped: just_shown`,
+      `[work-link] ${refOf(3)} dropped: just_shown`
+    ])
+    await vi.advanceTimersByTimeAsync(30_000)
+    world.restart()
+    world.service.open(linkOf(1, 'MPW-105'))
+    expect(world.starts).toHaveLength(1)
+    world.service.open(linkOf(4, 'MPW-105'))
+    expect(world.starts).toHaveLength(2)
+  })
+
+  it('raises the window once for a ticket that is being started', async () => {
+    world.service.open(linkOf(1, 'MPW-105'))
+    for (const n of [2, 2, 3, 4]) world.service.open(linkOf(n, 'MPW-105'))
+    expect([world.revealed.length, world.shown.mock.calls.length]).toEqual([1, 1])
+  })
+
+  it('takes no terminal in which Claude ended for the session, but one that was just opened again', async () => {
+    const pane = await world.run(1, 'MPW-105')
+    world.linked = ['not-loaded']
+    world.foreground.set(pane, 'zsh')
+    world.service.open(linkOf(2, 'MPW-105'))
+    expect(world.starts.at(-1)?.paneStableIds).toEqual(['not-loaded'])
+    world.service.shown(refOf(2), false)
+    await vi.advanceTimersByTimeAsync(30_000)
+    world.startedAt = Date.now() - 5_000
+    world.service.open(linkOf(3, 'MPW-105'))
+    expect(world.starts.at(-1)?.paneStableIds).toEqual([pane, 'not-loaded'])
   })
 
   it('does not take the terminal of a failed start for a session', async () => {
@@ -407,6 +475,36 @@ describe('what goes wrong', () => {
     expect(world.failures).toEqual([{ key: 'MPW-1', reason: 'interrupted' }])
     world.restart()
     expect(world.failures).toHaveLength(1)
+  })
+
+  it('keeps the terminal of a start that was cut off by quitting as the session of the ticket', async () => {
+    world.service.open(linkOf(1, 'MPW-105'))
+    const place = await world.service.prepare(refOf(1), PATHS)
+    world.restart()
+    world.service.open(linkOf(2, 'MPW-105'))
+    expect(world.starts.at(-1)).toEqual({ ref: refOf(2), paneStableIds: [place?.paneStableId] })
+  })
+
+  it('"off" cannot be saved: it holds, and is saved once that works', async () => {
+    const path = world.statePath
+    writeFileSync(join(path, '..', 'file'), '')
+    world.statePath = join(path, '..', 'file', 'x.json')
+    expect([world.service.setAllowed(false), world.service.status()]).toEqual([true, { isAllowed: false }])
+    await vi.advanceTimersByTimeAsync(9_000)
+    world.statePath = path
+    expect(world.saved().isAllowed).toBe(true)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect([world.saved().isAllowed, vi.getTimerCount(), logs.filter((line) => line.endsWith('state not saved')).length]).toEqual([false, 0, 1])
+  })
+
+  it('"off" cannot be saved until Crafterm quits: that is the last try', () => {
+    const path = world.statePath
+    writeFileSync(join(path, '..', 'file'), '')
+    world.statePath = join(path, '..', 'file', 'x.json')
+    world.service.setAllowed(false)
+    world.statePath = path
+    world.service.dispose()
+    expect(world.saved().isAllowed).toBe(false)
   })
 
   it('a link comes while Crafterm quits', () => {

@@ -64,7 +64,7 @@ export class WorkLinkController extends BaseService {
     })
     this.handle(Channel.WorkLink.Prepare, ({ ref, projectPaths }) => this.service.prepare(ref, projectPaths))
     this.handle(Channel.WorkLink.Opened, ({ ref, isOk }) => this.service.opened(ref, isOk))
-    this.handle(Channel.WorkLink.Shown, ({ ref }) => this.service.shown(ref))
+    this.handle(Channel.WorkLink.Shown, ({ ref, isPoppedOut }) => this.service.shown(ref, isPoppedOut === true))
     this.service.start()
     // Listens from the first moment: the address that starts the app comes before it is ready.
     app.on(Events.App.OpenUrl, (event, address) => {

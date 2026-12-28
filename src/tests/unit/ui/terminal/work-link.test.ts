@@ -3,28 +3,37 @@ import { beforeEach, describe, it, expect, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ tree: [] as unknown[] }))
 const panes = vi.hoisted(() => new Map<string, unknown>())
+const poppedOut = vi.hoisted(() => new Set<string>())
+const terminalService = vi.hoisted(() => ({ popoutFocus: vi.fn() }))
+const settings = vi.hoisted(() => ({
+  workStatuses: [
+    { id: 'progress', title: 'In progress', color: '#f59e0b', action: 'unload' },
+    { id: 'u1', title: 'Tamamlandı', color: '#22c55e' }
+  ]
+}))
 const pushNotification = vi.hoisted(() => vi.fn())
 const commands = vi.hoisted(() => ({ createWorktreeInTerminal: vi.fn(), setTabWorkStatus: vi.fn(), selectPane: vi.fn(), selectPage: vi.fn(), flash: vi.fn() }))
 const promptUnasked = vi.hoisted(() => vi.fn())
 const workLinkService = vi.hoisted(() => ({
   prepare: vi.fn(), opened: vi.fn(), shown: vi.fn(), answer: vi.fn(), ready: vi.fn(), onStart: vi.fn(), onAsk: vi.fn(), onReveal: vi.fn(), onFailed: vi.fn()
 }))
-vi.mock('@views/state/spine', () => ({ state, panes, pushNotification, settings: { workStatuses: [{ id: 'progress', title: 'In progress', color: '#f59e0b', action: 'unload' }] } }))
+vi.mock('@views/state/spine', () => ({ state, panes, poppedOut, pushNotification, settings }))
 vi.mock('@views/commands/commands', () => commands)
 vi.mock('@views/components/dialog/confirm', () => ({ promptUnasked }))
-vi.mock('@services', () => ({ workLinkService }))
+vi.mock('@services', () => ({ terminalService, workLinkService }))
 
 const { listenForWorkLinks, onWorkLinkAsk, onWorkLinkFailed, onWorkLinkStart } = await import('@views/terminal/work-link')
 
 const START = { ref: 'r1', paneStableIds: ['s1'] }
 const PLACE = { path: '/r/web', base: 'abc', branch: 'MPW-105-a1b2c3', title: 'MPW-105', paneStableId: 'new', promptFile: '/state/new.txt' }
-const leaf = (stableId: string): unknown => ({ type: 'leaf', stableId })
+const leaf = (stableId: string, claude = true): unknown => ({ type: 'leaf', stableId, claude })
 const tab = (id: string, page: object, over = {}): unknown => ({ kind: 'tab', id, title: id, activePageId: `${id}-p`, pages: [{ id: `${id}-p`, title: '1', root: { type: 'leaf', paneId: '' }, ...page }], ...over })
 const project = (children: unknown[] = []): unknown => ({ kind: 'project', id: 'web', name: 'web', path: '/r/web', children, supportWorktree: true })
 
 beforeEach(() => {
   vi.clearAllMocks()
   panes.clear()
+  poppedOut.clear()
   state.tree = [project()]
   workLinkService.prepare.mockResolvedValue(PLACE)
   commands.createWorktreeInTerminal.mockResolvedValue({ nodeId: 'n', existed: false })
@@ -50,7 +59,7 @@ describe('onWorkLinkStart', () => {
     state.tree = [project([tab('t1', { root: { type: 'leaf', paneId: 'p1' } })])]
     await onWorkLinkStart(START)
     expect(commands.selectPane).toHaveBeenCalledWith('p1')
-    expect(workLinkService.shown).toHaveBeenCalledWith('r1')
+    expect(workLinkService.shown).toHaveBeenCalledWith('r1', false)
     expect(workLinkService.prepare).not.toHaveBeenCalled()
   })
 
@@ -59,7 +68,29 @@ describe('onWorkLinkStart', () => {
     state.tree = [project([tab('t1', { unloaded: true, dormantRoot })])]
     await onWorkLinkStart(START)
     expect(commands.selectPage).toHaveBeenCalledWith('t1', 't1-p')
-    expect(workLinkService.shown).toHaveBeenCalledWith('r1')
+    expect(workLinkService.shown).toHaveBeenCalledWith('r1', false)
+  })
+
+  it('raises the window of a session that is popped out', async () => {
+    panes.set('p1', { id: 'p1', stableId: 's1' })
+    poppedOut.add('p1')
+    state.tree = [project([tab('t1', { root: { type: 'leaf', paneId: 'p1' } })])]
+    await onWorkLinkStart(START)
+    expect(terminalService.popoutFocus).toHaveBeenCalledWith('p1')
+    expect(workLinkService.shown).toHaveBeenCalledWith('r1', true)
+    expect(commands.selectPane).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['marked as done', { root: { type: 'leaf', paneId: 'p1' } }, { markedStatus: 'u1' }],
+    ['marked as done and not loaded', { dormantRoot: leaf('s1') }, { markedStatus: 'u1' }],
+    ['without Claude and not loaded', { dormantRoot: leaf('s1', false) }, {}]
+  ])('takes no terminal for the session that is %s', async (_name, page, over) => {
+    panes.set('p1', { id: 'p1', stableId: 's1' })
+    state.tree = [project([tab('t1', page, over)])]
+    await onWorkLinkStart(START)
+    expect(workLinkService.shown).not.toHaveBeenCalled()
+    expect(workLinkService.prepare).toHaveBeenCalled()
   })
 
   it('takes an archived session for closed', async () => {

@@ -3,6 +3,7 @@ import type { WorkLinkReason } from '@services/work-link/work-link.types'
 const failures: Record<WorkLinkReason, string> = {
   off: 'Links from the browser may not start sessions here. Turn it on in Settings → Slack.',
   unknown_project: 'Crafterm does not know which repository the tickets of this project belong to.',
+  question_open: 'Crafterm asks whether links may start sessions. Answer that first, then click again in the browser.',
   busy: 'Too many sessions that started by themselves are starting or running. Close one and click again.',
   not_stored: 'Crafterm could not save its state, so nothing was started.',
   window_silent: 'The window did not answer in time. Click again.',
