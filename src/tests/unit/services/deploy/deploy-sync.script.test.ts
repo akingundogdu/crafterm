@@ -1,5 +1,5 @@
 import { spawnSync } from 'child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
@@ -124,8 +124,28 @@ describe('deploy-sync.sh: pull', () => {
   })
 
   it('stops when the remote cannot be reached', () => {
+    const before = head()
     git(clone, 'remote', 'set-url', 'origin', join(root, 'missing.git'))
     expect(sync().status).not.toBe(0)
+    expect(head()).toBe(before)
+  })
+
+  it('stops when the upstream was deleted on the remote and pruned', () => {
+    git(clone, 'checkout', '-b', 'work')
+    git(clone, 'push', '-u', 'origin', 'work')
+    git(seed, 'push', 'origin', '--delete', 'work')
+    git(clone, 'fetch', '--prune')
+    expect(git(clone, 'branch', '--remotes')).not.toContain('origin/work')
+    const before = head()
+    expect(sync().status).not.toBe(0)
+    expect(head()).toBe(before)
+  })
+
+  it('stops when git cannot read the repo', () => {
+    renameSync(join(clone, '.git'), join(clone, 'not-git'))
+    const result = sync()
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toMatch(/not a git repository/)
   })
 
   it('keeps an unrelated uncommitted change', () => {
