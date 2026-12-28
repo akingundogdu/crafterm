@@ -3,7 +3,8 @@ import { plain, unquoted } from './slack-job-text.utils'
 // Whether the owner's own words ask for a merge. A wrong "yes" ships to production and a wrong
 // "no" costs one more message. So the request has to stand at the very end of the message, right
 // after a word that leads to it, and any doubt anywhere in the message means no. Only a negation
-// that describes the problem ("the login doesn't work, fix it and ship it") is no doubt.
+// that describes the problem ("the login doesn't work, fix it and ship it") is no doubt, and
+// neither is a polite request for the work ("duzeltir misin ve ship et").
 
 // Turkish and English, as plain() writes them.
 const DOUBTS = new Set(
@@ -17,7 +18,7 @@ const DOUBTS = new Set(
     'tonight week monday tuesday wednesday thursday friday saturday sunday ' +
     'aksam sabah hafta haftaya pazartesi sali carsamba persembe cuma cumartesi pazar ' +
     'unless until wait hold before instead skip avoid later tomorrow maybe perhaps or eger sayet ise bekle beklesin ' +
-    'once yarin belki veya yoksa mi mu misin musun miyiz cancel iptal vazgectim scratch draft taslak ' +
+    'once yarin belki veya yoksa mi mu misin musun misiniz musunuz miyim muyum miyiz muyuz cancel iptal vazgectim scratch draft taslak ' +
     // somebody else's words or work
     'say said says told wrote asks asked answered dedi diyor demis yazdi yazmis yaziyor soyledi soyluyor diye other another diger baska onceki ' +
     // the owner wants to look or be asked first
@@ -66,6 +67,57 @@ const REQUEST = new RegExp(
   'u'
 )
 
+// "kaldirir misin": a verb in the aorist, and the word before it, right before the question word.
+// "yapmaz misin" is none.
+const POLITE_TURKISH = /(?<!\p{L})((?:\p{L}+ )?\p{L}*[aeiou]r) m[iu]s[iu]n(?:iz)?(?!\p{L})/gu
+const POLITE_ENGLISH =
+  /^\s*(?:(?:hey|hi|ok|okay|so|and|then|also|please) )*(?:can|could|would|will) you (?:(?:please|also|just|then) )*(?!(?:not|never)(?: |$))/
+// No request for work: a look, an answer, a wait or a check that comes first, the merge itself, and
+// words that only end like a verb.
+const NO_TASK_TURKISH =
+  /(?:^| )(?:bak|sor|bekle|goster|anlat|acikla|soyle|cevap|yanit|bil|gor(?:ur|ebil)|hatirla|ister|dusun|dene|vazgec|emin|test ed|goz at|karar ver|der$|(?:var|hazir|bir|kadar|haberdar)$)/
+const NO_TASK_ENGLISH =
+  /^(?:explain|know|remember|show|describe|list|test|verify|ensure|make sure|let|think|guess|recommend|suggest|decide|mind|rather|be|have)(?: |$)/
+const QUESTION_TURKISH = /(?:^| )(?:ne|neden|niye|nedir|nasil|hangi|kac|kim)(?: |$)/
+const QUESTION_ENGLISH = /^(?:what|whats|why|how|who|where|which|is|are|was|were|do|does|did|has|should|shall|can|could|would|will)(?: |$)/
+const CLAUSE = /( (?:ve|and|then|sonra)(?= ))/
+// Up to a sign that ends a part of the sentence, with the question mark when that is the sign.
+const SENTENCE_PART = /(?:[^,.;:!?\n]|\.(?=\S))+\??/gu
+
+const isAboutMerging = (words: string): boolean => words.split(' ').some((word) => ABOUT_MERGING.test(word))
+
+// A part of a sentence without the question word of a Turkish request for work. Two of them side by
+// side ask which one to take.
+function withoutPoliteWord(clause: string): string {
+  const found = [...clause.matchAll(POLITE_TURKISH)]
+  if (found.length !== 1 || QUESTION_TURKISH.test(clause)) return clause
+  const [, verb] = found[0]
+  if (NO_TASK_TURKISH.test(verb) || isAboutMerging(verb)) return clause
+  return clause.replace(POLITE_TURKISH, '$1 \u{b6}')
+}
+
+// Whether "can you ..." starts one of these clauses, and it and those behind it ask for work.
+function asksPolitely(clauses: string[]): boolean {
+  const first = clauses.findIndex((clause) => POLITE_ENGLISH.test(clause))
+  if (first < 0) return false
+  return clauses.slice(first).every((clause) => {
+    const asked = clause.replace(POLITE_ENGLISH, '').trim()
+    return !NO_TASK_ENGLISH.test(asked) && !QUESTION_ENGLISH.test(asked) && !isAboutMerging(asked.split(' ')[0])
+  })
+}
+
+// The message with each polite request for the work as a plain one: without its question word, and
+// with a full stop for the question mark right after it. Every other question stays one.
+function withPlainRequests(text: string): string {
+  return text.replace(SENTENCE_PART, (part) => {
+    const isAsked = part.endsWith('?')
+    const pieces = (isAsked ? part.slice(0, -1) : part).split(CLAUSE)
+    const plainPieces = pieces.map(withoutPoliteWord)
+    const isPolite = plainPieces.at(-1) !== pieces.at(-1) || asksPolitely(pieces.filter((_, i) => i % 2 === 0))
+    return plainPieces.join('') + (isAsked ? (isPolite ? '.' : '?') : '')
+  })
+}
+
 // The message as it is judged: only what it says itself, with each word in one piece.
 function said(text: string): string {
   return plain(unquoted(text))
@@ -113,7 +165,7 @@ const MERGED_THING = /(?<!\p{L})(?:the|a) (?:merged|shipped) \p{L}+/gu
 const MERGE_WORDS = /(?<!\p{L})(?:ship|merg)/gu
 
 export function asksToMerge(text: string): boolean {
-  const own = said(text)
+  const own = withPlainRequests(said(text))
   if (!REQUEST.test(own) || NUMBERED.test(text)) return false
   if ((own.replace(MERGED_THING, ' ').match(MERGE_WORDS) ?? []).length !== 1) return false
   // The only time a request may name is the end of the work itself.

@@ -121,7 +121,20 @@ describe('asksToMerge', () => {
     ["crafterm: fix it and ship it"],
     ["API /login 500 veriyor. Düzelt, ship et"],
     ["fix it, when ready ship it"],
-    ["düzelt ve bitince merge et"]
+    ["düzelt ve bitince merge et"],
+    ["admin paneldeki projede project management icerisinde back to admin butonu var onu komple kaldirir misin, gelistirmeyi cloud da yap ve ship et"],
+    ["crafterm'de düzeltir misin ve ship et"],
+    ["Kaldırır mısın, bitince merge et"],
+    ["login'i düzeltir misin? Ship et"],
+    ["şunu yapar mısınız lütfen ve merge et"],
+    ["filtre ekleyebilir misiniz? Sonra merge et"],
+    ["login çalışmıyor, düzeltir misin ve ship et"],
+    ["butonu kaldırır mısın ve filtreyi ekler misin? bitince ship et"],
+    ["kaldırır mısın şu butonu ve ship et"],
+    ["can you fix the login? Ship it"],
+    ["could you please remove the button and add a filter? then ship it"],
+    ["the login is broken, would you fix it? ship it when ready"],
+    ["will you fix it and ship it"]
   ])('yes: %s', (text) => {
     expect(asksToMerge(text)).toBe(true)
   })
@@ -216,8 +229,43 @@ describe('asksToMerge', () => {
     ["çalışmazsa düzelt ve ship et"],
     ["Ali, ship et lütfen"],
     ["ship it please but not now"],
-    ["crafterm'de düzeltir misin ve ship et"],
     ["crafterm'de düzeltip merge eder misin?"],
+    ["düzelt ve merge eder misin"],
+    ["düzelt, ship edelim mi"],
+    ["canlıya alır mısın ve ship et"],
+    ["düzeltir misin ve ship et?"],
+    ["düzelt ve ship et, butonu kaldırır mısın"],
+    ["ship et. Düzeltir misin?"],
+    ["bu doğru mu, düzeltir misin ve ship et"],
+    ["düzeltir misin, olur mu? ship et"],
+    ["sence ship edelim mi, düzeltir misin ve ship et"],
+    ["düzeltir misin yoksa kaldırır mısın? ship et"],
+    ["düzeltir misin kaldırır mısın ve ship et"],
+    ["yapmaz mısın ve ship et"],
+    ["yapmaz mısınız ve ship et"],
+    ["hazır mısın ve ship et"],
+    ["var mısınız ve ship et"],
+    ["bakar mısın ve ship et"],
+    ["bakabilir misiniz ve ship et"],
+    ["Ali'ye sorabilir misin ve ship et"],
+    ["kontrol eder misin ve ship et"],
+    ["bekler misin ve ship et"],
+    ["neden bozuk açıklar mısın? ship et"],
+    ["düzeltir misin ve yarın ship et"],
+    ["testler geçince düzeltir misin ve ship et"],
+    ["düzeltir misin, önce bana sor, bitince ship et"],
+    ["düzeltir misin?? ship et"],
+    ["Ali, düzeltir misin? ship et"],
+    ["is the login broken? ship it"],
+    ["can we fix it? ship it"],
+    ["why can you fix it? ship it"],
+    ["can you explain the login? ship it"],
+    ["can you not touch the API? ship it"],
+    ["can you fix it and is it safe? ship it"],
+    ["can you fix it, does it work? ship it"],
+    ["can you fix it or remove it? ship it"],
+    ["can you fix it and ship it? thanks"],
+    ["fix it and ship it, can you?"],
     ["can you fix this in crafterm and ship it?"],
     ["testler geçince düzelt ve ship et"],
     ["when the tests pass fix it and ship it"],
@@ -268,6 +316,8 @@ describe('asksToMerge', () => {
     expect(mergesBy('fix it and ship it', "crafterm'de yap, merge etme")).toBe(false)
     expect(mergesBy('fix it and ship it', 'crafterm, ama önce bana sor')).toBe(false)
     expect(mergesBy('fix it', 'crafterm')).toBe(false)
+    expect(mergesBy('fix it', "crafterm'de yapar mısın ve merge et")).toBe(true)
+    expect(mergesBy('fix it and ship it', "crafterm'de yapar mısın?")).toBe(false)
   })
 })
 
