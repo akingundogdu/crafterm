@@ -68,7 +68,8 @@ export function sourceKeysOf(pointer: SlackJobPointer): string[] {
 
 // Turns a pointer into a job by reading the owner's messages in Slack. Everything Claude is told
 // comes from here: the text of that message and of the confirming one, the owner's other messages
-// in the thread before and after it, and of everybody else only keys of our own projects.
+// in the thread before and after it, and of everybody else only keys of our own projects. The
+// pointer adds the key of the task's ticket.
 export async function readJob(api: SlackApi, pointer: SlackJobPointer, reader: SlackJobReader): Promise<SlackJob | SlackJobReason> {
   const { jobTs, ownerId, botUserId } = reader
   const { channel, ts } = pointer.source
@@ -112,7 +113,7 @@ export async function readJob(api: SlackApi, pointer: SlackJobPointer, reader: S
     merges: asksToMerge && !(await hasWrittenSince(api, pointer, reader, thread)),
     ownerContext: wordsOf(own.filter((m) => !isNewerTs(m.ts, ts))),
     ownerLater: wordsOf(own.filter((m) => isNewerTs(m.ts, ts))),
-    references: referencesIn(others.flatMap((m) => m.texts)),
+    references: referencesIn(others.flatMap((m) => m.texts), pointer.ticket),
     permalink: permalink && isPermalink(permalink) ? permalink : null
   }
 }

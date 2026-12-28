@@ -269,6 +269,18 @@ describe('a job of the owner', () => {
     expect(world.statuses(ts).at(-1)).toEqual({ state: 'started', merges: true })
   })
 
+  it('gives Claude the ticket of the job once, and keeps it out of the branch', async () => {
+    const source = world.ask()
+    world.slack.write({ channel: ALERTS, thread_ts: source.ts, user: BOT, bot_id: 'B1', text: 'MPB-30 is the ticket, see MPB-7' })
+    const ts = world.job(source, { ticket: 'MPB-30' })
+    await world.rounds()
+    expect(world.statuses(ts)).toEqual([{ state: 'accepted' }])
+    expect(world.allPrompts[0].split('MPB-30')).toHaveLength(2)
+    expect(world.allPrompts[0]).toContain('The ticket of this task on the PianoPal board is MPB-30.')
+    expect(world.allPrompts[0]).toContain('look them up: MPB-7\n')
+    expect(world.starts[0].branch).toMatch(/^feat\/slack-fix-the-login-in-crafterm-[0-9a-f]{6}$/)
+  })
+
   it('counts in a direct conversation with the bot without a mention', async () => {
     const ts = world.job(world.ask('fix the login in crafterm', { channel: 'D0DIRECT01' }))
     await world.rounds()
@@ -295,7 +307,8 @@ describe('whoever controls the server of the bot', () => {
     ['a conversation', { conversation: EVIL }],
     ['a branch', { branch: 'feat/fix-login' }],
     ['a hostile branch', { branch: `feat/${EVIL}$(id)` }],
-    ['another repo', { repo: 'evil/repo' }]
+    ['another repo', { repo: 'evil/repo' }],
+    ['words beside the ticket', { ticket: `MPB-30 ${EVIL}` }]
   ])('cannot add %s to a job', async (_name, payload) => {
     const ts = world.job(world.ask(), payload)
     await world.rounds(2)
@@ -586,7 +599,7 @@ describe('what the owner has to say themselves', () => {
 
   it('reads the thread again right before the start, and gives Claude a prompt without the merge', async () => {
     const source = world.ask(merging)
-    const ts = world.job(source)
+    const ts = world.job(source, { ticket: 'MPB-30' })
     await world.rounds()
     const { paneStableId } = world.starts[0]
     expect(world.prompts.get(paneStableId)).toContain('/run-finish-work')
@@ -594,6 +607,7 @@ describe('what the owner has to say themselves', () => {
     expect(await world.open()).toEqual(PLACE)
     expect(world.prompts.get(paneStableId)).toContain('Never merge it')
     expect(world.prompts.get(paneStableId)).not.toContain('When the work is done, go through the /run-finish-work command')
+    expect(world.prompts.get(paneStableId)).toContain('The ticket of this task on the PianoPal board is MPB-30.')
     await world.rounds()
     expect(world.statuses(ts).at(-1)).toEqual({ state: 'started', merges: false })
   })

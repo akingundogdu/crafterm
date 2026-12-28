@@ -92,13 +92,15 @@ export interface SlackJobSource {
   threadTs: string | null // when it stands in a thread
 }
 
-// What a job of @pianopal says: where the owner's message is, and in which repository to work.
+// What a job of @pianopal says: where the owner's message is, in which repository to work, and
+// which ticket the task has.
 export interface SlackJobPointer {
   id: string
   source: SlackJobSource
   confirmTs: string | null // a later message of the owner that sends the task to Crafterm
   repo: SlackJobRepo
   expiresAt: number // unix seconds
+  ticket: string | null // the key of the task's ticket on the PianoPal board
 }
 
 // A job with what Crafterm itself read in Slack.
