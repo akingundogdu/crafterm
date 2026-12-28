@@ -137,7 +137,12 @@ describe('asksToMerge', () => {
     ["can you fix the login? Ship it"],
     ["could you please remove the button and add a filter? then ship it"],
     ["the login is broken, would you fix it? ship it when ready"],
-    ["will you fix it and ship it"]
+    ["will you fix it and ship it"],
+    ["crafterm'de düzeltirmisin ve ship et"],
+    ["login'i düzeltirmisin? Ship et"],
+    ["şunu yaparmısınız lütfen ve merge et"],
+    ["crafterm'de MP-123'ü inceleyip düzelt ve ship et"],
+    ["crafterm'de inceleyip istenilenleri yaparmisin ve ship et"]
   ])('yes: %s', (text) => {
     expect(asksToMerge(text)).toBe(true)
   })
@@ -319,6 +324,14 @@ describe('asksToMerge', () => {
     ["»fix it and ship it«"],
     ["「fix it and ship it」"],
     ["『fix it and ship it』"],
+    ["düzelt ve merge edermisin"],
+    ["düzeltirmisin ve ship et?"],
+    ["bakarmısın ve ship et"],
+    ["hazırmısın ve ship et"],
+    ["düzeltirmisin kaldırırmısın ve ship et"],
+    ["incele, sonra bana sor"],
+    ["incele, sonra ship et"],
+    ["inceleyip bana sor, sonra ship et"],
     [""]
   ])('no: %s', (text) => {
     expect(asksToMerge(text)).toBe(false)
@@ -336,7 +349,7 @@ describe('asksToMerge', () => {
 })
 
 describe('namesCrafterm', () => {
-  it.each([['crafterm: fix it'], ["Crafterm'de yap"], ['CRAFTERM’DE yap'], ['craftermde yap'], ["crafterm'ın içinde yap"], ['do it in Crafterm.'], ['(crafterm)'], ['Ekran açılmıyor, crafterm’de düzelt'], ["crafterm'de düzelt ama merge etme"], ["crafterm'de düzelt ve merge etme"], ["fix it in crafterm and don't merge"], ['fix it in crafterm this time'], ["crafterm'de ödeme hatasını düzelt"], ['Why is it red? Fix it in crafterm.'], ["crafterm'de düzeltir misin?"], ["crafterm'de oluşturur musun?"], ["crafterm'de oluşturur musunuz?"], ["crafterm'de listeyi oluşturur musunuz lütfen?"], ["şunu crafterm'de yapar mısın"], ["crafterm'de düzeltebilir misin lütfen?"], ["login açılmıyor, crafterm'de düzeltir misiniz?"], ["crafterm'de inceleyip, düzeltir misin?"], ["can you fix this in crafterm?"], ["could you please fix the login in crafterm?"], ["Would you fix this in crafterm"]])(
+  it.each([['crafterm: fix it'], ["Crafterm'de yap"], ['CRAFTERM’DE yap'], ['craftermde yap'], ["crafterm'ın içinde yap"], ['do it in Crafterm.'], ['(crafterm)'], ['Ekran açılmıyor, crafterm’de düzelt'], ["crafterm'de düzelt ama merge etme"], ["crafterm'de düzelt ve merge etme"], ["fix it in crafterm and don't merge"], ['fix it in crafterm this time'], ["crafterm'de ödeme hatasını düzelt"], ['Why is it red? Fix it in crafterm.'], ["crafterm'de düzeltir misin?"], ["crafterm'de oluşturur musun?"], ["crafterm'de oluşturur musunuz?"], ["crafterm'de listeyi oluşturur musunuz lütfen?"], ["şunu crafterm'de yapar mısın"], ["crafterm'de düzeltebilir misin lütfen?"], ["login açılmıyor, crafterm'de düzeltir misiniz?"], ["crafterm'de inceleyip, düzeltir misin?"], ["can you fix this in crafterm?"], ["could you please fix the login in crafterm?"], ["Would you fix this in crafterm"], ["crafterm'de düzeltirmisin?"], ["şunu crafterm'de yaparmisiniz?"], ["crafterm'de inceleyip düzeltirmisin lütfen?"]])(
     'yes: %s',
     (text) => {
       expect(namesCrafterm(text)).toBe(true)
@@ -386,6 +399,10 @@ describe('namesCrafterm', () => {
     ['“a „crafterm“ b”'],
     ['＂crafterm＂'],
     ['• > crafterm'],
+    ["crafterm'de mi düzeltirmisin?"],
+    ["crafterm'i açıklarmısın?"],
+    ["crafterm'e bakarmısın?"],
+    ["crafterm'de düzeltirmisin, yoksa cloud mu?"],
     [ownWords('<https://x.example|crafterm>', 'U0BOT0001')],
     [ownWords('<https://x.example|do it in crafterm> bu ne', 'U0BOT0001')],
     [ownWords('<https://x.example|do "it" in crafterm> bu ne', 'U0BOT0001')],

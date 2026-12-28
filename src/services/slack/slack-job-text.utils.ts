@@ -14,6 +14,12 @@ export function plain(text: string): string {
     .replace(/[\u{2018}\u{2019}\u{2bc}\u{b4}\u{2032}]/gu, "'")
 }
 
+// "duzeltirmisin" is "duzeltir misin": many people write the question word of a request together
+// with its verb. Takes a text as plain() writes it.
+export function withQuestionWordsApart(text: string): string {
+  return text.replace(/(?<!\p{L})(\p{L}*[aeiou]r)(m[iu]s(?:in(?:iz)?|un(?:uz)?))(?!\p{L})/gu, '$1 $2')
+}
+
 // Quotes of any kind, each up to its own closing sign, so that one within another ends nothing.
 // One that is never closed goes to the end. An apostrophe within a word is no quote.
 const QUOTES = new RegExp(
@@ -83,7 +89,7 @@ const IN_CRAFTERM = /(?:^| )(?:in crafterm|crafterm[dt][ea])(?: |$)/
 // Whether the owner names Crafterm as the place for the work: in a part of a sentence that
 // neither says no ("crafterm'de yapma") nor stands in a question, unless that is a polite request.
 export function namesCrafterm(text: string): boolean {
-  const sentences = plain(unquoted(text)).match(/[^.!?;\n]+(?:\.(?=\p{L})[^.!?;\n]+)*[.!?;\n]*/gu) ?? []
+  const sentences = withQuestionWordsApart(plain(unquoted(text))).match(/[^.!?;\n]+(?:\.(?=\p{L})[^.!?;\n]+)*[.!?;\n]*/gu) ?? []
   return sentences.some((sentence) => {
     const parts = sentence
       .split(/[,:]|(?<= )(?:ama|fakat|ancak|but|ve)(?= )|(?<= )and(?= (?:don'?t|do not|never|not) )/u)

@@ -1,4 +1,4 @@
-import { plain, unquoted } from './slack-job-text.utils'
+import { plain, unquoted, withQuestionWordsApart } from './slack-job-text.utils'
 
 // Whether the owner's own words ask for a merge. A wrong "yes" ships to production and a wrong
 // "no" costs one more message. So the request has to stand at the very end of the message, right
@@ -25,7 +25,8 @@ const DOUBTS = new Set(
     'i im ill ive my ben benim check ask tell look see sor sorun bak'
   ).split(' ')
 )
-const LOOKS_FIRST = /^(?:onay|incele|gozden|bak(?:ay|ar|ac|sin|in|ti)|kontrol|sor(?:ar|sa|up|ma)|haber|review|approv|confirm)/
+// "inceleyip" ("look into it and ...") is a part of the work.
+const LOOKS_FIRST = /^(?:onay|incele(?!yip$)|gozden|bak(?:ay|ar|ac|sin|in|ti)|kontrol|sor(?:ar|sa|up|ma)|haber|review|approv|confirm)/
 // "etmeden", "etmesin", "etmeyecek".
 const TURKISH_FORBIDS = /m[ae](?:yin(?:iz)?|sin(?:l[ae]r)?|d[ae]n|yelim|yalim|yecek|yacak)$/
 // Negations that can also describe a problem, such as "calismadi" and "calismiyor".
@@ -123,8 +124,7 @@ function withPlainRequests(text: string): string {
 
 // The message as it is judged: only what it says itself, with each word in one piece.
 function said(text: string): string {
-  return plain(unquoted(text))
-    .replace(/(\p{L})'(?=\p{L})/gu, '$1')
+  return withQuestionWordsApart(plain(unquoted(text)).replace(/(\p{L})'(?=\p{L})/gu, '$1'))
     .replace(/[*_]/g, ' ')
     .replace(/[^\S\n]+/g, ' ')
     .trim()
