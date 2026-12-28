@@ -28,7 +28,7 @@ import { PermissionSocket } from './slack-permission-socket.service'
 import { isBotToken } from './slack-store.service'
 import { entrypointOf } from './slack-transcript.utils'
 import { SlackService } from './slack.service'
-import type { SlackSettingsError, SlackSettingsResult } from './slack.types'
+import type { SlackOtherSessions, SlackSessionCount, SlackSettingsError, SlackSettingsResult, SlackTicketPanes } from './slack.types'
 
 const TOKEN_KEY = 'bot-token'
 
@@ -109,6 +109,20 @@ export class SlackController extends BaseService {
 
   sessionClosed(paneStableId: string): void {
     void this.service.sessionClosed(paneStableId)
+  }
+
+  // For the links from the browser (work-link.main.ts): both sides share the limits, and start a
+  // ticket once.
+  jobSessions(): SlackSessionCount {
+    return this.service.jobSessions()
+  }
+
+  jobPanes(ticket: string): SlackTicketPanes {
+    return this.service.jobPanes(ticket)
+  }
+
+  heed(others: SlackOtherSessions): void {
+    this.service.heed(others)
   }
 
   // The switch was left on: open the socket again, and bring the script up to this version.

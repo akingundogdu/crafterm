@@ -1,6 +1,6 @@
 import { Store } from '@geajs/core'
 import { UITexts } from '@texts'
-import { slackService } from '@services'
+import { slackService, workLinkService } from '@services'
 import { promptConfirm } from '@views/components/dialog/confirm'
 import type { SlackConfig } from '@services/slack/slack.types'
 
@@ -10,6 +10,7 @@ class SlackSettingsStore extends Store {
   hasToken = false
   isAnsweringPermissions = false
   isStartingJobs = false
+  isAllowingLinks = false
   busy = false
   message = ''
   isError = false
@@ -118,6 +119,32 @@ export async function setJobStarts(isOn: boolean): Promise<void> {
     store.isStartingJobs = (await slackService.status()).isStartingJobs
     if (result.ok) show(isOn ? copy.jobsOn : copy.jobsOff, false)
     else show(copy.errors[result.error], true)
+  } catch {
+    show(copy.failed, true)
+  } finally {
+    store.busy = false
+  }
+}
+
+// Reads whether ticket links in the browser may start sessions. It has nothing to do with Slack's
+// token or status.
+export async function loadLinkStarts(): Promise<void> {
+  try {
+    store.isAllowingLinks = (await workLinkService.status()).isAllowed
+  } catch {
+    show(copy.failed, true)
+  }
+}
+
+export async function setLinkStarts(isOn: boolean): Promise<void> {
+  if (store.busy) return
+  store.busy = true
+  const texts = UITexts.WorkLink.settings
+  try {
+    const isStored = await workLinkService.setAllowed(isOn)
+    store.isAllowingLinks = (await workLinkService.status()).isAllowed
+    if (isStored) show(isOn ? texts.on : texts.off, false)
+    else show(texts.notStored, true)
   } catch {
     show(copy.failed, true)
   } finally {

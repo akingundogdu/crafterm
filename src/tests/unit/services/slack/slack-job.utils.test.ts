@@ -525,6 +525,7 @@ describe('what Claude is told', () => {
   it.each([true, false])('has a migration approved before a merge, now or later (merges: %s)', (merges) => {
     const prompt = jobPrompt({ ...JOB, merges })
     expect(prompt).toContain('contains a database migration, ask the owner once before the merge')
+    expect(prompt).toContain('Ask in this session: it reaches the Slack thread. Say in one or two sentences')
     expect(prompt).toContain('only creates new tables or changes existing ones, and which')
     expect(prompt).toContain("Merge only after the owner's yes.")
     // Only a job that may merge at once hears that nothing has to be asked.

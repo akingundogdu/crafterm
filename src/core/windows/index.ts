@@ -82,6 +82,14 @@ export function createMainWindow(): void {
   }
 }
 
+// Brings the main window to the front; a closed one is opened again.
+export function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return createMainWindow()
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
 // --- Pop-out windows: host a single pane's terminal in its own window ---
 // `stableId` is the pane's CRAFTERM_PANE_ID, which the pop-out needs to match
 // `claude:waitingChanged` events to its pane. `bounds` reopens a restored pop-out

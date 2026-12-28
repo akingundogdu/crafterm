@@ -55,6 +55,12 @@ export const slackStatePath = (): string => join(stateDir(), 'slack-sessions.jso
 // The prompt of each session that is being started for a job from Slack, until Claude has it.
 export const slackJobsDir = (): string => join(stateDir(), 'slack-jobs')
 
+// Whether links from the browser may start sessions, and the ones that did; owned by main.
+export const workLinkStatePath = (): string => join(stateDir(), 'work-links.json')
+
+// The prompt of each session that is being started for such a link, until Claude has it.
+export const workLinksDir = (): string => join(stateDir(), 'work-links')
+
 // Where the permission hook in ~/.claude/settings.json reaches main. The hook script expects
 // this place relative to its own.
 export const permissionSocketPath = (): string => join(stateDir(), 'run', 'permission.sock')

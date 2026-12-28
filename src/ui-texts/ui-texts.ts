@@ -27,6 +27,7 @@ import { Terminal } from './terminal.texts'
 import { Resources } from './resources.texts'
 import { Pages } from './pages.texts'
 import { Slack } from './slack.texts'
+import { WorkLink } from './work-link.texts'
 
 export const UITexts = {
   Settings,
@@ -53,5 +54,6 @@ export const UITexts = {
   Terminal,
   Resources,
   Pages,
-  Slack
+  Slack,
+  WorkLink
 } as const

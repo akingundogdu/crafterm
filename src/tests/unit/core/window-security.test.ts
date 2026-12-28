@@ -10,9 +10,12 @@ const { hardenWindow } = await import('@core/windows/window-security')
 
 type Handler = (...args: unknown[]) => void
 
+type PermissionHandler = (wc: null, permission: string, callback: (isGranted: boolean) => void, details: object) => void
+
 // Minimal WebContents stand-in that records what hardenWindow registers.
 function fakeWebContents() {
   const listeners = new Map<string, Handler>()
+  let requestHandler: PermissionHandler | null = null
   let openHandler: ((d: { url: string }) => { action: string }) | null = null
   return {
     on: (event: string, fn: Handler) => listeners.set(event, fn),
@@ -21,7 +24,14 @@ function fakeWebContents() {
     },
     emit: (event: string, ...args: unknown[]) => listeners.get(event)?.(...args),
     openWindow: (url: string) => openHandler?.({ url }),
-    has: (event: string) => listeners.has(event)
+    has: (event: string) => listeners.has(event),
+    // No check handler: a call of it would throw.
+    session: { setPermissionRequestHandler: (fn: PermissionHandler) => (requestHandler = fn) },
+    request: (permission: string, details: object = {}) => {
+      let isGranted: boolean | null = null
+      requestHandler?.(null, permission, (value) => (isGranted = value), details)
+      return isGranted
+    }
   }
 }
 
@@ -93,6 +103,33 @@ describe('hardenWindow', () => {
     expect(prefs.preload).toBeUndefined()
     expect(prefs.nodeIntegration).toBe(false)
     expect(prefs.contextIsolation).toBe(true)
+  })
+
+  it('keeps a page in a browser pane from opening links to Crafterm, and grants all else as before', () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+    const wc = fakeWebContents()
+    harden(wc)
+    const guest = fakeWebContents()
+    wc.emit('did-attach-webview', {}, guest)
+
+    for (const externalURL of ['crafterm://work/MPW-1?ref=x', 'CRAFTERM://work/MPW-1', 'crafterm:x', '', undefined]) {
+      expect(guest.request('openExternal', { externalURL })).toBe(false)
+    }
+    for (const externalURL of ['mailto:a@b.dev', 'vscode://file/x', 'https://a.dev/?u=crafterm://work']) {
+      expect(guest.request('openExternal', { externalURL })).toBe(true)
+    }
+    for (const permission of ['notifications', 'media', 'geolocation', 'clipboard-read', 'fullscreen', 'midiSysex', 'unknown']) {
+      expect(guest.request(permission)).toBe(true)
+    }
+  })
+
+  it('drops a popup to Crafterm from a browser pane', () => {
+    const wc = fakeWebContents()
+    harden(wc)
+    const guest = fakeWebContents()
+    wc.emit('did-attach-webview', {}, guest)
+    expect(guest.openWindow('crafterm://work/MPW-1?ref=x')).toEqual({ action: 'deny' })
+    expect(openExternal).not.toHaveBeenCalled()
   })
 
   it('denies popups opened from inside a browser pane', () => {

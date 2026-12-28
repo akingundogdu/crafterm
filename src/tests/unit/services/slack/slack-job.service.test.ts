@@ -944,6 +944,7 @@ describe('what refuses or ends a job', () => {
     for (const n of [1, 2, 3]) add(n)
     await world.rounds(3)
     expect(world.statuses(jobs[2])).toEqual([failed('busy')])
+    expect(world.service.jobSessions()).toEqual({ starting: 2, running: 0 })
     for (const n of [4, 5, 6, 7]) {
       for (const start of world.starts) await world.open(start)
       await world.rounds(2)
@@ -951,7 +952,52 @@ describe('what refuses or ends a job', () => {
       await world.rounds(2)
     }
     expect(world.service.status().connectedPaneIds).toHaveLength(5)
+    expect(world.service.jobSessions()).toEqual({ starting: 0, running: 5 })
     expect(world.statuses(jobs[6])).toEqual([failed('busy')])
+  })
+
+  it.each([[{ starting: 2, running: 0 }], [{ starting: 0, running: 5 }], [{ starting: 1, running: 4 }]])(
+    'counts the sessions that links started: %j',
+    async (count) => {
+      world.service.heed({ sessions: () => count, isTicketOpen: () => false })
+      const ts = world.job(world.ask())
+      await world.rounds()
+      expect(world.statuses(ts)).toEqual([failed('busy')])
+      expect(world.starts).toEqual([])
+    }
+  )
+
+  it('starts no ticket that a link started, also when that came after the job was read', async () => {
+    const open = new Set(['MPB-30'])
+    world.service.heed({ sessions: () => ({ starting: 0, running: 0 }), isTicketOpen: (key) => open.has(key) })
+    const known = world.job(world.ask(), { id: 'a', ticket: 'MPB-30' })
+    await world.rounds()
+    expect(world.statuses(known)).toEqual([failed('ticket_open')])
+
+    const late = world.job(world.ask(), { id: 'b', ticket: 'MPB-31' })
+    await world.rounds()
+    open.add('MPB-31')
+    expect(await world.open()).toBeNull()
+    await world.rounds()
+    expect(world.statuses(late)).toEqual([{ state: 'accepted' }, failed('ticket_open')])
+
+    world.job(world.ask(), { id: 'c' })
+    await world.rounds()
+    expect(await world.open()).not.toBeNull()
+  })
+
+  it('names the terminals of a ticket, while they start and while Claude runs in them', async () => {
+    world.job(world.ask(), { ticket: 'MPB-30' })
+    await world.rounds()
+    const [{ paneStableId }] = world.starts
+    expect(world.service.jobPanes('MPB-30')).toEqual({ starting: [paneStableId], running: [] })
+    await world.open()
+    await world.rounds()
+    expect(world.saved().jobs[0].ticket).toBe('MPB-30')
+    expect(world.service.jobPanes('MPB-30')).toEqual({ starting: [], running: [paneStableId] })
+    expect(world.service.jobPanes('MPB-3')).toEqual({ starting: [], running: [] })
+    world.panes.delete(paneStableId)
+    expect(world.service.jobPanes('MPB-30')).toEqual({ starting: [], running: [] })
   })
 
   it('gives up when no window answers, and asks it again before that', async () => {

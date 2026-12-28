@@ -2,8 +2,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const slackService = vi.hoisted(() => ({ status: vi.fn(), configure: vi.fn(), setToken: vi.fn(), removeToken: vi.fn(), setPermissionAnswers: vi.fn(), setJobStarts: vi.fn(), test: vi.fn() }))
+const workLinkService = vi.hoisted(() => ({ status: vi.fn(), setAllowed: vi.fn() }))
 const promptConfirm = vi.hoisted(() => vi.fn())
-vi.mock('@services', () => ({ slackService }))
+vi.mock('@services', () => ({ slackService, workLinkService }))
 vi.mock('@views/components/dialog/confirm', () => ({ promptConfirm }))
 
 const { buildSlackSettings } = await import('@views/screens/settings/tabs/slack/slack-settings')
@@ -30,6 +31,7 @@ beforeEach(() => {
   slackService.status.mockResolvedValue({ hasToken: false, channelId: 'C0123456789', ownerId: 'U0OWNER01' })
   slackService.configure.mockResolvedValue({ ok: true })
   slackService.setToken.mockResolvedValue({ ok: true })
+  workLinkService.status.mockResolvedValue({ isAllowed: false })
 })
 
 describe('Slack settings — mount', () => {
@@ -119,6 +121,28 @@ describe('Slack settings — mount', () => {
     await vi.waitFor(() => expect(find(host, 'message').textContent).toContain('start a session here'))
     expect(slackService.setJobStarts).toHaveBeenLastCalledWith(true)
     expect(find<HTMLInputElement>(host, 'jobs-input').checked).toBe(true)
+  })
+
+  it('turns ticket links on and off without a token, and shows what is stored', async () => {
+    workLinkService.status.mockResolvedValue({ isAllowed: true })
+    const host = await mount()
+    const box = (): HTMLInputElement => find<HTMLInputElement>(host, 'links-input')
+    await vi.waitFor(() => expect(box().checked).toBe(true))
+    expect(box().disabled).toBe(false)
+    expect(box().getAttribute('aria-describedby')).toBe(find(host, 'links-warning').id)
+    expect(find(host, 'links-warning').textContent).toContain('Any page in the browser can open such a link')
+
+    workLinkService.setAllowed.mockResolvedValue(true)
+    workLinkService.status.mockResolvedValue({ isAllowed: false })
+    box().click()
+    await vi.waitFor(() => expect(find(host, 'message').textContent).toContain('start no session here'))
+    expect(workLinkService.setAllowed).toHaveBeenLastCalledWith(false)
+
+    workLinkService.setAllowed.mockResolvedValue(false)
+    box().click()
+    await vi.waitFor(() => expect(find(host, 'error').textContent).toContain('could not be saved'))
+    await vi.waitFor(() => expect(box().checked).toBe(false))
+    expect(slackService.setJobStarts).not.toHaveBeenCalled()
   })
 
   it('cannot be turned on without a token', async () => {

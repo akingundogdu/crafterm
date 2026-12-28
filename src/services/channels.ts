@@ -70,6 +70,7 @@ import type {
   SlackSettingsResult,
   SlackStatus
 } from './slack/slack.types'
+import type { WorkLinkFailure, WorkLinkPlace, WorkLinkStart, WorkLinkStatus } from './work-link/work-link.types'
 import type { IosWorktreeReport, IosTargets, SavedIosConfig } from './ios/ios.types'
 import type { BuildInfo, RepoGit } from './app/app.types'
 import type { DeployResult } from './deploy/deploy.types'
@@ -204,6 +205,19 @@ export const Channel = {
     Changed: 'slack:changed',
     Failed: 'slack:failed',
     JobStart: 'slack:jobStart'
+  },
+  WorkLink: {
+    Status: 'workLink:status',
+    SetAllowed: 'workLink:setAllowed',
+    Answer: 'workLink:answer',
+    Ready: 'workLink:ready',
+    Prepare: 'workLink:prepare',
+    Opened: 'workLink:opened',
+    Shown: 'workLink:shown',
+    Ask: 'workLink:ask',
+    Start: 'workLink:start',
+    Reveal: 'workLink:reveal',
+    Failed: 'workLink:failed'
   },
   Notebook: {
     Tree: 'notebook:tree',
@@ -562,6 +576,21 @@ export const channels = {
   [Channel.Slack.Changed]: evt<SlackStatus>(),
   [Channel.Slack.Failed]: evt<SlackFailure>(),
   [Channel.Slack.JobStart]: evt<SlackJobStart>(),
+
+  // ── workLink (crafterm:// links that start the work on a ticket) ──
+  [Channel.WorkLink.Status]: rpc<void, WorkLinkStatus>(),
+  // False when the setting could not be saved.
+  [Channel.WorkLink.SetAllowed]: rpc<{ isAllowed: boolean }, boolean>(),
+  // Null leaves the question for the next link.
+  [Channel.WorkLink.Answer]: rpc<{ isAllowed: boolean | null }, void>(),
+  [Channel.WorkLink.Ready]: rpc<void, void>(),
+  [Channel.WorkLink.Prepare]: rpc<{ ref: string; projectPaths: string[] }, WorkLinkPlace | null>(),
+  [Channel.WorkLink.Opened]: rpc<{ ref: string; isOk: boolean }, void>(),
+  [Channel.WorkLink.Shown]: rpc<{ ref: string; isPoppedOut: boolean }, void>(),
+  [Channel.WorkLink.Ask]: evt<{ key: string }>(),
+  [Channel.WorkLink.Start]: evt<WorkLinkStart>(),
+  [Channel.WorkLink.Reveal]: evt<{ paneStableIds: string[] }>(),
+  [Channel.WorkLink.Failed]: evt<WorkLinkFailure>(),
 
   // ── secrets ──
   [Channel.Secrets.Available]: rpc<void, boolean>(),

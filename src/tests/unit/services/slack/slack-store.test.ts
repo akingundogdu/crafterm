@@ -32,6 +32,7 @@ const JOB: SlackJobRecord = {
   channelId: 'C0123456789',
   sourceKeys: ['C0ALERTS01/1.3', 'C0ALERTS01/1.5'],
   paneStableId: 'p2',
+  ticket: 'MPW-105',
   merges: true,
   state: 'done',
   at: 1700000000000,
@@ -74,6 +75,13 @@ describe('slack state file', () => {
     writeFileSync(file, JSON.stringify({ config: CONFIG, isStartingJobs: 1, connections: [], jobs }))
     expect(loadSlackState(file)).toMatchObject({ isStartingJobs: false, jobs: [{ id: 'job-1', state: 'done', owed: null }] })
     expect(loadSlackState(file).jobs).toHaveLength(1)
+  })
+
+  it('reads a job from before tickets were kept', () => {
+    const file = join(dir, 'old-jobs.json')
+    const { ticket: _ticket, ...old } = JOB
+    writeFileSync(file, JSON.stringify({ config: CONFIG, jobs: [old, { ...JOB, id: 'job-2', ticket: 7 }] }))
+    expect(loadSlackState(file).jobs.map((job) => job.ticket)).toEqual([null, null])
   })
 
   it('takes an unknown outcome of a request for none', () => {

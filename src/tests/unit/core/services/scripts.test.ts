@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { afterEach, beforeEach, describe, it, expect } from 'vitest'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadScript } from '@core/services/scripts/scripts.service'
@@ -31,29 +32,76 @@ describe('loadScript', () => {
   })
 })
 
-describe('golden: self-update.sh.tmpl is byte-identical to the old inline steps', () => {
-  it('matches the previous steps.join(" && ") for sample values', () => {
-    const APP_NAME = 'Crafterm'
-    const repo = '/Users/me/crafterm'
-    const dest = `/Applications/${APP_NAME}.app`
+describe('self-update.sh.tmpl', () => {
+  let dir: string
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'self update-'))
+    for (const path of ['bin', 'dist/mac/Crafterm.app', 'Applications/Crafterm.app']) {
+      mkdirSync(join(dir, path), { recursive: true })
+    }
+    writeFileSync(join(dir, 'dist/mac/Crafterm.app/version'), 'new')
+    writeFileSync(join(dir, 'Applications/Crafterm.app/version'), 'old')
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-    // The exact construction that lived in index.ts before Phase 3.
-    const expected = [
-      `for i in $(seq 1 60); do pgrep -x ${shq(APP_NAME)} >/dev/null || break; sleep 0.3; done`,
-      `APP_PATH="$(find ${shq(join(repo, 'dist'))} -maxdepth 2 -name ${shq(APP_NAME + '.app')} -type d 2>/dev/null | head -1)"`,
-      `[ -n "$APP_PATH" ] || { echo "built app not found under dist/"; exit 1; }`,
-      `rm -rf ${shq(dest)}`,
-      `cp -R "$APP_PATH" ${shq(dest)}`,
-      `open ${shq(dest)}`
-    ].join(' && ')
-
-    const out = loadScript(TEMPLATES, 'self-update.sh.tmpl', {
-      appName: shq(APP_NAME),
-      distDir: shq(join(repo, 'dist')),
-      appBundle: shq(APP_NAME + '.app'),
-      dest: shq(dest)
+  // Runs the rendered script with stand-ins for every command that reaches the system. pgrep finds
+  // the app `checks` times and then answers `last`.
+  const update = (shell: string, { checks = 0, last = 1, registered = 0 } = {}) => {
+    const stub = (name: string, body: string): void =>
+      writeFileSync(join(dir, 'bin', name), `#!/bin/sh\necho "${name} $*" >> "$CALLS"\n${body}\n`, { mode: 0o755 })
+    stub('pgrep', `[ "$(grep -c '^pgrep' "$CALLS")" -le ${checks} ] && exit 0; exit ${last}`)
+    stub('sleep', 'exit 0')
+    stub('open', 'exit 0')
+    stub('lsregister', `exit ${registered}`)
+    const calls = join(dir, 'calls')
+    const steps = loadScript(TEMPLATES, 'self-update.sh.tmpl', {
+      appName: shq('Crafterm'),
+      distDir: shq(join(dir, 'dist')),
+      appBundle: shq('Crafterm.app'),
+      dest: shq(join(dir, 'Applications/Crafterm.app')),
+      lsregister: shq(join(dir, 'bin/lsregister'))
     })
-    expect(out).toBe(expected)
+    const { status, stdout } = spawnSync(shell, ['-c', steps], {
+      encoding: 'utf8',
+      env: { PATH: `${join(dir, 'bin')}:/usr/bin:/bin`, CALLS: calls }
+    })
+    return {
+      status,
+      stdout,
+      calls: readFileSync(calls, 'utf8').trim().split('\n'),
+      installed: readFileSync(join(dir, 'Applications/Crafterm.app/version'), 'utf8')
+    }
+  }
+
+  describe.each([['/bin/zsh'], ['/bin/bash']])('in %s', (shell) => {
+    it('replaces, registers and opens the app once the old one has ended', () => {
+      const dest = join(dir, 'Applications/Crafterm.app')
+      const { status, calls, installed } = update(shell, { checks: 2 })
+      const check = `pgrep -a -f ^${dest}/Contents/MacOS/Crafterm( |$)`
+      expect(calls).toEqual([check, 'sleep 1', check, 'sleep 1', check, `lsregister -f ${dest}`, `open ${dest}`])
+      expect([status, installed]).toEqual([0, 'new'])
+    })
+
+    it.each([
+      ['does not end', { checks: 1000 }, 60],
+      ['cannot be looked for', { last: 3 }, 0]
+    ])('leaves the installed app alone when the old one %s', (_name, options, waited) => {
+      const { status, stdout, calls, installed } = update(shell, options)
+      expect([status, installed]).toEqual([1, 'old'])
+      expect(stdout).toContain('The installed app was left as it is.')
+      expect(calls.filter((call) => call.startsWith('sleep'))).toHaveLength(waited)
+      expect(calls.filter((call) => !/^(pgrep|sleep) /.test(call))).toEqual([])
+    }, 30_000)
+
+    it('opens the app also when it could not be registered', () => {
+      expect(update(shell, { registered: 1 }).calls.at(-1)).toMatch(/^open /)
+    })
+
+    it('says so when there is no build', () => {
+      rmSync(join(dir, 'dist'), { recursive: true })
+      const { status, stdout, installed } = update(shell)
+      expect([status, stdout, installed]).toEqual([1, 'built app not found under dist/\n', 'old'])
+    })
   })
 })
 
