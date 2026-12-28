@@ -1,4 +1,4 @@
-import { shell, type WebContents } from 'electron'
+import { shell, type Session, type WebContents } from 'electron'
 import { Events } from '../events/events'
 import { env } from '@configs/environment-variables'
 
@@ -27,6 +27,29 @@ function openExternally(url: string): void {
   }
 }
 
+// Links that Crafterm itself answers. They start and show sessions, and are for the user's own
+// browser, which asks before it opens one.
+const OWN_SCHEME = 'crafterm:'
+
+function isOwnLink(url: string | undefined): boolean {
+  try {
+    return new URL(url ?? '').protocol === OWN_SCHEME
+  } catch {
+    return true // cannot be told
+  }
+}
+
+// Without a handler Electron grants every request, and lets a page open any link without a click.
+// All of that stays, but for our own links. Permission checks have a handler of their own.
+function refuseOwnLinks(session: Session): void {
+  session.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    const url = 'externalURL' in details ? details.externalURL : undefined
+    const isRefused = permission === 'openExternal' && isOwnLink(url)
+    if (isRefused) console.info('[browser-pane] link to Crafterm refused')
+    callback(!isRefused)
+  })
+}
+
 // Hardens one window's web contents: no in-place navigation away from the app, no popups
 // into a bridged window, and any <webview> it attaches gets stripped of Node/preload.
 export function hardenWindow(wc: WebContents): void {
@@ -51,6 +74,7 @@ export function hardenWindow(wc: WebContents): void {
   // `allowpopups` lets a page in a browser pane call window.open; send those to the real
   // browser instead of spawning an unconstrained Electron window.
   wc.on(Events.WebContents.DidAttachWebview, (_e, guest) => {
+    refuseOwnLinks(guest.session)
     guest.setWindowOpenHandler(({ url }) => {
       openExternally(url)
       return { action: 'deny' }
