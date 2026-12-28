@@ -33,6 +33,16 @@ describe('prompt files', () => {
     expect(readFileSync(target, 'utf8')).toBe('mine')
   })
 
+  it('of another folder are left alone, and the other way round', () => {
+    const other = join(dir, 'work-links')
+    writePrompt('p1', 'slack')
+    expect(writePrompt('p1', 'link', other)).toBe(join(other, 'p1.txt'))
+    removePrompt('p1')
+    expect([readdirSync(jobs), readdirSync(other)]).toEqual([[], ['p1.txt']])
+    removeOtherPrompts([], other)
+    expect(readdirSync(other)).toEqual([])
+  })
+
   it('are removed at the start when they belong to no job', () => {
     removeOtherPrompts([])
     writePrompt('kept', 'x')

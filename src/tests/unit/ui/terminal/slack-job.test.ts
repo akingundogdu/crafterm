@@ -87,6 +87,13 @@ describe('onSlackJobStart', () => {
     expect(slackService.jobOpened).not.toHaveBeenCalled()
   })
 
+  it('opens nothing in a checkout that is not in the sidebar', async () => {
+    slackService.prepareJob.mockResolvedValue({ path: '/r/other', base: 'abc' })
+    await onSlackJobStart(START)
+    expect(createWorktreeInTerminal).not.toHaveBeenCalled()
+    expect(slackService.jobOpened).not.toHaveBeenCalled()
+  })
+
   it('tells main when the worktree failed or was there already', async () => {
     createWorktreeInTerminal.mockResolvedValueOnce({ nodeId: null, existed: false })
     await onSlackJobStart(START)

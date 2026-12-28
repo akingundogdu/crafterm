@@ -28,6 +28,7 @@ import type {
   SlackJobPlace,
   SlackJobStatusTitle,
   SlackResult,
+  SlackSessionCount,
   SlackSettingsResult,
   SlackStatus,
   SlackThread
@@ -318,6 +319,10 @@ export class SlackService {
 
   jobOpened(id: string, isOk: boolean): void {
     this.jobs.opened(id, isOk)
+  }
+
+  jobSessions(): SlackSessionCount {
+    return this.jobs.sessions()
   }
 
   // A permission dialog opened in some pane. Only one of a connected session is asked about in

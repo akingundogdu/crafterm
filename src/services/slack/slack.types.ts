@@ -166,6 +166,12 @@ export interface SlackJobPlace {
   statusId?: string // the work status that the owner's message names, if it names one
 }
 
+// How many sessions were started without the user, for the limits on them.
+export interface SlackSessionCount {
+  starting: number
+  running: number
+}
+
 // A configured work status, by which main reads that name.
 export interface SlackJobStatusTitle {
   id: string

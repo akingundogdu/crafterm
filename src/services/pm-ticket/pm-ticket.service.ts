@@ -253,6 +253,11 @@ function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
+// The panes whose link file names the ticket, open or not.
+export function panesOfTicket(dir: string, key: string): string[] {
+  return [...scanLinks(dir).keys()].filter((id) => readLink(dir, id)?.key === key)
+}
+
 function readLink(dir: string, paneStableId: string): PmTicketLink | null {
   try {
     return parseLink(readFileSync(join(dir, paneStableId), 'utf8'))

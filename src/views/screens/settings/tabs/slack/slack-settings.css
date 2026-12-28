@@ -24,17 +24,20 @@
   color: var(--text-mute);
 }
 .slack-settings-permissions,
-.slack-settings-jobs {
+.slack-settings-jobs,
+.slack-settings-links {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 .slack-settings-permissions-input,
-.slack-settings-jobs-input {
+.slack-settings-jobs-input,
+.slack-settings-links-input {
   margin: 0;
 }
 .slack-settings-permissions-warning,
-.slack-settings-jobs-warning {
+.slack-settings-jobs-warning,
+.slack-settings-links-warning {
   color: var(--text-dim);
 }
 .slack-settings-actions {

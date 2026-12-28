@@ -4,6 +4,8 @@ export const Events = {
   App: {
     Activate: 'activate',
     BeforeQuit: 'before-quit',
+    OpenUrl: 'open-url',
+    SecondInstance: 'second-instance',
     WindowAllClosed: 'window-all-closed',
     WebContentsCreated: 'web-contents-created'
   },

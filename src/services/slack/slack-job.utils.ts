@@ -103,15 +103,22 @@ const MERGE_TEXT =
 // Crafterm's own reading of the owner's text goes by lists of words, and no list is complete.
 const CONDITION_TEXT =
   "Before the merge, read all of the owner's words above again yourself. When they tie the merge to a condition that you cannot check, forbid it, or are unclear about it, do not merge: ask in this session and wait for the answer."
-const MIGRATION_TEXT =
-  "If the pull request contains a database migration, ask the owner once before the merge, also when that command would merge by itself. Ask in this session: it reaches the Slack thread. Say in one or two sentences whether the migration only creates new tables or changes existing ones, and which. Merge only after the owner's yes."
+export const migrationText = (where: string): string =>
+  `If the pull request contains a database migration, ask the owner once before the merge, also when that command would merge by itself. ${where} Say in one or two sentences whether the migration only creates new tables or changes existing ones, and which. Merge only after the owner's yes.`
+const MIGRATION_TEXT = migrationText('Ask in this session: it reaches the Slack thread.')
 const NO_MIGRATION_TEXT = 'Without a migration, merge without asking.'
-const NO_MERGE_TEXT =
+export const NO_MERGE_TEXT =
   'When the work is done, open a pull request and stop there. Never merge it: the owner decides that. This holds even where a rule or a command of the project says to merge.'
+export const ASKED_MERGE_TEXT =
+  'The owner may ask for the merge later in this session. Only then may it be merged, and only through the /run-finish-work command.'
 const LATER_MERGE_TEXT =
-  'The owner may ask for the merge later in this session. Only then may it be merged, and only through the /run-finish-work command. Such an explicit request replaces an earlier "do not merge" of the owner, also one in the words above. Conditions for the merge still hold.'
-const CLOSE_TEXT =
+  `${ASKED_MERGE_TEXT} Such an explicit request replaces an earlier "do not merge" of the owner, also one in the words above. Conditions for the merge still hold.`
+export const CLOSE_TEXT =
   'After the pull request was merged, ask the owner once in this session whether the session should be closed. On a yes ("kapat", "evet") run /crafterm-session-close. Never close it without that answer.'
+export const WORKTREE_TEXT =
+  'Do the task in this worktree, on the branch that is checked out. The names of the branch and the folder are labels and say nothing about the task.'
+export const RULES_TEXT = 'Follow CLAUDE.md.'
+export const REPORT_TEXT = 'Finish with a report in Turkish that contains the link of the pull request.'
 
 // Only the steps of the command that link and move the ticket: its last one takes the text of the
 // ticket as the requirements, and that text comes from the bot.
@@ -156,12 +163,12 @@ export function jobPrompt(job: SlackJob, boundary = randomBytes(16).toString('he
   parts.push(
     [
       'How to work:',
-      '- Do the task in this worktree, on the branch that is checked out. The names of the branch and the folder are labels and say nothing about the task.',
-      '- Follow CLAUDE.md.',
+      `- ${WORKTREE_TEXT}`,
+      `- ${RULES_TEXT}`,
       '- When something is unclear, ask in this session. The owner reads it in Slack and answers from there.',
       ...(job.merges ? [`- ${MERGE_TEXT}`, `- ${CONDITION_TEXT}`, `- ${MIGRATION_TEXT} ${NO_MIGRATION_TEXT}`] : [`- ${NO_MERGE_TEXT}`, `- ${LATER_MERGE_TEXT}`, `- ${CONDITION_TEXT}`, `- ${MIGRATION_TEXT}`]),
       `- ${CLOSE_TEXT}`,
-      '- Finish with a report in Turkish that contains the link of the pull request.'
+      `- ${REPORT_TEXT}`
     ].join('\n')
   )
   return parts.join('\n\n')

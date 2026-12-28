@@ -28,7 +28,7 @@ import { PermissionSocket } from './slack-permission-socket.service'
 import { isBotToken } from './slack-store.service'
 import { entrypointOf } from './slack-transcript.utils'
 import { SlackService } from './slack.service'
-import type { SlackSettingsError, SlackSettingsResult } from './slack.types'
+import type { SlackSessionCount, SlackSettingsError, SlackSettingsResult } from './slack.types'
 
 const TOKEN_KEY = 'bot-token'
 
@@ -109,6 +109,11 @@ export class SlackController extends BaseService {
 
   sessionClosed(paneStableId: string): void {
     void this.service.sessionClosed(paneStableId)
+  }
+
+  // For the limits on links from the browser (work-link.main.ts).
+  jobSessions(): SlackSessionCount {
+    return this.service.jobSessions()
   }
 
   // The switch was left on: open the socket again, and bring the script up to this version.

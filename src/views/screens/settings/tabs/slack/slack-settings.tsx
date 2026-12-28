@@ -2,10 +2,12 @@ import { Component } from '@geajs/core'
 import { UITexts } from '@texts'
 import './slack-settings.css'
 import store, {
+  loadLinkStarts,
   loadSlackSettings,
   removeSlackToken,
   saveSlackSettings,
   setJobStarts,
+  setLinkStarts,
   setPermissionAnswers,
   testSlackSettings
 } from './slack-settings.store'
@@ -19,11 +21,13 @@ class SlackSettingsPanel extends Component {
 
   permissionsInput: HTMLInputElement | null = null
   jobsInput: HTMLInputElement | null = null
+  linksInput: HTMLInputElement | null = null
 
   // The boxes show what is stored, not what was clicked.
   private syncSwitches(): void {
     if (this.permissionsInput) this.permissionsInput.checked = store.isAnsweringPermissions
     if (this.jobsInput) this.jobsInput.checked = store.isStartingJobs
+    if (this.linksInput) this.linksInput.checked = store.isAllowingLinks
   }
 
   private togglePermissions = async (): Promise<void> => {
@@ -33,6 +37,11 @@ class SlackSettingsPanel extends Component {
 
   private toggleJobs = async (): Promise<void> => {
     await setJobStarts(this.jobsInput?.checked ?? false)
+    this.syncSwitches()
+  }
+
+  private toggleLinks = async (): Promise<void> => {
+    await setLinkStarts(this.linksInput?.checked ?? false)
     this.syncSwitches()
   }
 
@@ -50,6 +59,7 @@ class SlackSettingsPanel extends Component {
     const { channelId, ownerId } = await loadSlackSettings()
     if (this.channelInput) this.channelInput.value = channelId
     if (this.ownerInput) this.ownerInput.value = ownerId
+    await loadLinkStarts()
     this.syncSwitches()
   }
 
@@ -120,6 +130,19 @@ class SlackSettingsPanel extends Component {
             <span>{copy.jobs}</span>
           </label>
           <span class="slack-settings-hint slack-settings-jobs-warning">{copy.jobsWarning}</span>
+        </div>
+        <div class="slack-settings-field">
+          <label class="slack-settings-links">
+            <input
+              type="checkbox"
+              class="slack-settings-links-input"
+              ref={this.linksInput}
+              disabled={store.busy}
+              onChange={() => void this.toggleLinks()}
+            />
+            <span>{UITexts.WorkLink.settings.label}</span>
+          </label>
+          <span class="slack-settings-hint slack-settings-links-warning">{UITexts.WorkLink.settings.warning}</span>
         </div>
         <div class="slack-settings-actions">
           <button class="slack-settings-button slack-settings-save" disabled={store.busy} onClick={() => void this.save()}>

@@ -47,17 +47,27 @@ import { StatuslineController } from '@services/statusline/statusline.main'
 import { PmTicketController } from '@services/pm-ticket/pm-ticket.main'
 import { SlackController } from '@services/slack/slack.main'
 import { SessionCloseController } from '@services/session-close/session-close.main'
+import { WorkLinkController } from '@services/work-link/work-link.main'
+import { env } from '@configs/environment-variables'
 import { emit, Channel } from '@services/channels.main'
 import {
   createMainWindow,
   getMainWindow,
   setQuitting,
+  showMainWindow,
   buildAppMenu,
   registerWindowIpc
 } from './windows'
 
 // macOS uses this for the app menu / notification name; set it before whenReady.
 app.setName(APP_NAME)
+
+// A second installed app would write the same state files and take over the same terminals. It ends
+// here, before it touches any of them. Dev and E2E runs share the app's name, but not its state.
+if (app.isPackaged && !env.isE2E()) {
+  if (!app.requestSingleInstanceLock()) app.exit(0)
+  app.on(Events.App.SecondInstance, showMainWindow)
+}
 
 // Resolve the user's real PATH before anything spawns a process, so tools a
 // child looks up by name (git-lfs during a worktree checkout) are found even
@@ -99,7 +109,8 @@ const services: BaseService[] = [
   new StatuslineController(), // statusline:* — Claude statusline bridge (context usage per pane)
   new PmTicketController(), // pmTicket:* — headless ticket creation + pane → ticket links
   slack, // slack:* — Claude sessions connected to a Slack thread
-  new SessionCloseController(slack) // sessionClose:* — Claude sessions that ask to be closed
+  new SessionCloseController(slack), // sessionClose:* — Claude sessions that ask to be closed
+  new WorkLinkController(slack, { getMain: getMainWindow, create: createMainWindow, show: showMainWindow }) // workLink:* — crafterm:// links that start a ticket's session
 ]
 for (const service of services) {
   service.setup?.()

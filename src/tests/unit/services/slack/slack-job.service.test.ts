@@ -944,6 +944,7 @@ describe('what refuses or ends a job', () => {
     for (const n of [1, 2, 3]) add(n)
     await world.rounds(3)
     expect(world.statuses(jobs[2])).toEqual([failed('busy')])
+    expect(world.service.jobSessions()).toEqual({ starting: 2, running: 0 })
     for (const n of [4, 5, 6, 7]) {
       for (const start of world.starts) await world.open(start)
       await world.rounds(2)
@@ -951,6 +952,7 @@ describe('what refuses or ends a job', () => {
       await world.rounds(2)
     }
     expect(world.service.status().connectedPaneIds).toHaveLength(5)
+    expect(world.service.jobSessions()).toEqual({ starting: 0, running: 5 })
     expect(world.statuses(jobs[6])).toEqual([failed('busy')])
   })
 

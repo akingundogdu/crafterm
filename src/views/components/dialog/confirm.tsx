@@ -11,6 +11,9 @@ export interface PromptConfirmOptions {
   title: string
   message: string
   confirmText?: string
+  cancelText?: string
+  // Only a click confirms: for a question that can come up while the user is typing.
+  isClickOnly?: boolean
 }
 
 // Static per open (props via constructor fields, no store): a gea Component only
@@ -21,6 +24,8 @@ class ConfirmModal extends Component {
   private readonly title: string
   private readonly message: string
   private readonly confirmText: string
+  private readonly cancelText: string
+  private readonly isClickOnly: boolean
   private readonly onResult: (value: boolean) => void
   private confirmBtn: HTMLButtonElement | null = null
 
@@ -28,22 +33,27 @@ class ConfirmModal extends Component {
     title: string
     message: string
     confirmText: string
+    cancelText: string
+    isClickOnly: boolean
     onResult: (value: boolean) => void
   }) {
     super()
     this.title = opts.title
     this.message = opts.message
     this.confirmText = opts.confirmText
+    this.cancelText = opts.cancelText
+    this.isClickOnly = opts.isClickOnly
     this.onResult = opts.onResult
   }
 
   onAfterRender(): void {
-    this.confirmBtn?.focus()
+    if (this.isClickOnly) this.confirmBtn?.closest<HTMLElement>('.modal')?.focus()
+    else this.confirmBtn?.focus()
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
     e.stopPropagation()
-    if (e.key === 'Enter') this.onResult(true)
+    if (e.key === 'Enter' && !this.isClickOnly) this.onResult(true)
     else if (e.key === 'Escape') this.onResult(false)
   }
 
@@ -53,7 +63,7 @@ class ConfirmModal extends Component {
         <h2>{this.title}</h2>
         <div class="modal-confirm-message">{this.message}</div>
         <div class="modal-actions">
-          <button onClick={() => this.onResult(false)}>Cancel</button>
+          <button onClick={() => this.onResult(false)}>{this.cancelText}</button>
           <button ref={this.confirmBtn} class="button-primary" onClick={() => this.onResult(true)}>
             {this.confirmText}
           </button>
@@ -78,6 +88,8 @@ export function promptConfirm(opts: PromptConfirmOptions): Promise<boolean> {
       title: opts.title,
       message: opts.message,
       confirmText: opts.confirmText ?? 'OK',
+      cancelText: opts.cancelText ?? 'Cancel',
+      isClickOnly: opts.isClickOnly ?? false,
       onResult: close
     }).render(ov.overlay)
     ov.mount()

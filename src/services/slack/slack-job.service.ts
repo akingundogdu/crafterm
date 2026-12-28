@@ -19,6 +19,7 @@ import type {
   SlackJobStart,
   SlackJobStatus,
   SlackJobStatusTitle,
+  SlackSessionCount,
   SlackThread
 } from './slack.types'
 
@@ -26,8 +27,6 @@ const POLL_MS = 10_000
 // Longer than a job is valid, so that one read too late is still answered.
 const LOOKBACK_S = JOB_VALID_S + 4 * 60
 const KEEP_MS = 24 * 60 * 60_000
-const STARTING_MAX = 2
-const RUNNING_MAX = 5
 const WINDOW_TIMEOUT_MS = 60_000
 const CLAUDE_TIMEOUT_MS = 5 * 60_000 // once the worktree and its setup are done
 const START_TIMEOUT_MS = 15 * 60_000
@@ -42,6 +41,13 @@ const TELL_TRIES = 5
 
 // Failures that concern every job alike. Any other one is the trouble of the job it happened to.
 const SHARED: SlackFailureReason[] = ['network', 'rate_limited', 'invalid_auth', 'not_configured', 'storage']
+
+const STARTING_MAX = 2
+const RUNNING_MAX = 5
+
+// Whether one more session may be started by itself, next to these.
+export const isAtLimit = ({ starting, running }: SlackSessionCount): boolean =>
+  starting >= STARTING_MAX || starting + running >= RUNNING_MAX
 
 const backoff = (failures: number): number => Math.min(BACKOFF_MS * 2 ** (failures - 1), BACKOFF_MAX_MS)
 
@@ -305,15 +311,14 @@ export class SlackJobs {
     if (this.saved.some((r) => r.sourceKeys.some((key) => sourceKeys.includes(key)))) return 'already_used'
     if (this.isExpired(pointer)) return 'expired'
     const job = await readJob(this.host.api, pointer, { jobTs, ownerId: this.host.config().ownerId, botUserId })
-    return typeof job !== 'string' && this.isBusy() ? 'busy' : job
+    return typeof job !== 'string' && isAtLimit(this.sessions()) ? 'busy' : job
   }
 
-  private isBusy(): boolean {
+  // The sessions that jobs started: those on their way, and those in which Claude still runs.
+  sessions(): SlackSessionCount {
     const isRunning = ({ state, paneStableId }: SlackJobRecord): boolean =>
       state === 'running' && this.host.terminal(paneStableId)?.foreground() === 'claude'
-    const starting = this.runs.size
-    const running = this.saved.filter(isRunning).length
-    return starting >= STARTING_MAX || starting + running >= RUNNING_MAX
+    return { starting: this.runs.size, running: this.saved.filter(isRunning).length }
   }
 
   private isExpired(job: SlackJobPointer): boolean {
