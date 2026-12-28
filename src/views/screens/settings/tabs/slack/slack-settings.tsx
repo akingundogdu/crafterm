@@ -136,13 +136,14 @@ class SlackSettingsPanel extends Component {
             <input
               type="checkbox"
               class="slack-settings-links-input"
+              aria-describedby="slack-settings-links-warning"
               ref={this.linksInput}
               disabled={store.busy}
               onChange={() => void this.toggleLinks()}
             />
             <span>{UITexts.WorkLink.settings.label}</span>
           </label>
-          <span class="slack-settings-hint slack-settings-links-warning">{UITexts.WorkLink.settings.warning}</span>
+          <span id="slack-settings-links-warning" class="slack-settings-hint slack-settings-links-warning">{UITexts.WorkLink.settings.warning}</span>
         </div>
         <div class="slack-settings-actions">
           <button class="slack-settings-button slack-settings-save" disabled={store.busy} onClick={() => void this.save()}>

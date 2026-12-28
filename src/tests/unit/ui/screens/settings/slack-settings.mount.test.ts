@@ -129,6 +129,7 @@ describe('Slack settings — mount', () => {
     const box = (): HTMLInputElement => find<HTMLInputElement>(host, 'links-input')
     await vi.waitFor(() => expect(box().checked).toBe(true))
     expect(box().disabled).toBe(false)
+    expect(box().getAttribute('aria-describedby')).toBe(find(host, 'links-warning').id)
     expect(find(host, 'links-warning').textContent).toContain('Any page in the browser can open such a link')
 
     workLinkService.setAllowed.mockResolvedValue(true)
