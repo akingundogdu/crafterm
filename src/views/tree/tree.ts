@@ -10,6 +10,7 @@ import type {
 } from '@views/types/types'
 import type { SavedLeaf, SavedNode, SavedTabNode, SavedTabPage } from '@repositories/state.types'
 import { uid } from '@views/lib/uid'
+import { nextCreatedAt } from './date-order'
 
 // Folders, projects and worktrees all hold `children`; this narrows to any.
 export function isContainer(node: SidebarNode): node is FolderNode | ProjectNode | WorktreeNode {
@@ -418,7 +419,16 @@ export function stampLegacyPins(tree: SidebarNode[]): SidebarNode[] {
 }
 
 export function makeFolder(id: string, name: string): FolderNode {
-  return { kind: 'folder', id, name, color: null, collapsed: false, pinned: false, children: [] }
+  return {
+    kind: 'folder',
+    id,
+    name,
+    color: null,
+    collapsed: false,
+    pinned: false,
+    createdAt: nextCreatedAt(),
+    children: []
+  }
 }
 
 export function makeProject(id: string, name: string, path: string): ProjectNode {
@@ -430,6 +440,7 @@ export function makeProject(id: string, name: string, path: string): ProjectNode
     color: null,
     collapsed: false,
     pinned: false,
+    createdAt: nextCreatedAt(),
     children: []
   }
 }

@@ -15,10 +15,12 @@ export function encodeClaudeCwd(cwd: string): string {
 export const claudeProjectsDir = (): string =>
   process.env.CRAFTERM_CLAUDE_DIR || join(homedir(), '.claude', 'projects')
 
+const SESSION_ID = /^[\w-]+$/
+
 // The transcript of a session, or null. The encoded project-dir name is lossy and a session
 // keeps the dir it started in, so every project dir is checked.
 export function findTranscript(sessionId: string): string | null {
-  if (!/^[\w-]+$/.test(sessionId)) return null
+  if (!SESSION_ID.test(sessionId)) return null
   const root = claudeProjectsDir()
   try {
     for (const dir of readdirSync(root)) {
@@ -44,6 +46,46 @@ export function readHead(path: string, bytes = 16384): string {
   } finally {
     if (fd !== null) closeSync(fd)
   }
+}
+
+// The transcript files of the given sessions, found in one pass over the project dirs. A
+// session can have a file in more than one of them. Throws when the projects dir can't be read.
+export function findTranscripts(sessionIds: string[]): { sessionId: string; path: string }[] {
+  const wanted = new Set(sessionIds.filter((id) => typeof id === 'string' && SESSION_ID.test(id)))
+  const root = claudeProjectsDir()
+  if (!wanted.size || !existsSync(root)) return []
+  return readdirSync(root).flatMap((dir) => {
+    let names: string[]
+    try {
+      names = readdirSync(join(root, dir))
+    } catch {
+      return [] // a plain file, or a dir that can't be read
+    }
+    return names
+      .filter((name) => name.endsWith('.jsonl'))
+      .map((name) => ({ sessionId: name.slice(0, -'.jsonl'.length), path: join(root, dir, name) }))
+      .filter((file) => wanted.has(file.sessionId))
+  })
+}
+
+// Most transcripts have a dated record at the very start; a long first record needs more.
+const DATE_HEAD_BYTES = [16 * 1024, 256 * 1024]
+
+// Epoch ms of the first record with a valid `timestamp` in the head of a transcript, or null.
+export function firstRecordDate(path: string): number | null {
+  for (const bytes of DATE_HEAD_BYTES) {
+    for (const line of readHead(path, bytes).split('\n')) {
+      if (!line.trim()) continue
+      try {
+        const record = JSON.parse(line) as { timestamp?: unknown } | null
+        const at = typeof record?.timestamp === 'string' ? Date.parse(record.timestamp) : NaN
+        if (at > 0) return at
+      } catch {
+        // a broken line, or the last one cut at the end of the head
+      }
+    }
+  }
+  return null
 }
 
 // Read the last `bytes` of a file — Claude appends custom-title / last-prompt

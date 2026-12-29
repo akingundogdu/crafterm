@@ -318,6 +318,7 @@ function mergeLegacyProjects(list: SidebarNode[], catalog: Project[]): void {
         color: null,
         collapsed: false,
         pinned: false,
+        createdAt: 0,
         children: [],
         path: c.path
       }

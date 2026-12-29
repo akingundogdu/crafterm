@@ -6,6 +6,7 @@ import { persistence } from '@repositories/persistence.service'
 import { toggleCollapsedId } from '@views/work-status/work-status'
 import { paneCtxSuffix, tabCtxOf } from '@views/terminal/statusline-ctx'
 import { allTabs, findById, isContainer, isTabUnloaded, tabPaneIds } from '@views/tree/tree'
+import { byDate } from '@views/tree/date-order'
 import { toggleCollapse, toggleTabDetails, setNodeGroup } from '@views/commands/commands'
 import { isWorktreeContainer, worktreeProjectOf } from '@services/worktrees'
 import {
@@ -191,7 +192,7 @@ export function createSidebarTree(host: HTMLElement, ctx: SidebarTreeContext): T
   const toRow = (n: SidebarNode, withCrumb = false): TreeRow => {
     nodeById.set(n.id, n)
     const container = n.kind === 'folder' || n.kind === 'project' || n.kind === 'worktree'
-    const children = container ? n.children.filter(ctx.passesArchiveFilter).map((c) => toRow(c)) : undefined
+    const children = container ? byDate(n.children.filter(ctx.passesArchiveFilter)).map((c) => toRow(c)) : undefined
     return {
       id: n.id,
       label: adapter.label(n),

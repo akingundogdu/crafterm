@@ -119,6 +119,7 @@ const ENTRIES: Entry[] = [
   // ── claude ──
   { ns: 'claude', method: 'latestSession', kind: 'invoke', channel: 'claude:latestSession', args: ['cwd', 5, 'sid'], payload: { cwd: 'cwd', since: 5, ofSession: 'sid' } },
   { ns: 'claude', method: 'sessionCwd', kind: 'invoke', channel: 'claude:sessionCwd', args: ['s'], payload: { sessionId: 's' } },
+  { ns: 'claude', method: 'sessionDates', kind: 'invoke', channel: 'claude:sessionDates', args: [['s1', 's2']], payload: { sessionIds: ['s1', 's2'] } },
   { ns: 'claude', method: 'sessions', kind: 'invoke', channel: 'claude:sessions', args: [], payload: undefined },
   { ns: 'claude', method: 'sessionTitle', kind: 'invoke', channel: 'claude:sessionTitle', args: ['cwd', 's'], payload: { cwd: 'cwd', sessionId: 's' } },
   { ns: 'claude', method: 'sessionStatus', kind: 'invoke', channel: 'claude:sessionStatus', args: ['cwd', 's'], payload: { cwd: 'cwd', sessionId: 's' } },

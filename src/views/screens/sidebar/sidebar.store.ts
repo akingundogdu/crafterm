@@ -25,6 +25,7 @@ import {
   isTabUnloaded,
   tabPaneIds
 } from '@views/tree/tree'
+import { byDate } from '@views/tree/date-order'
 import { paneStatus, isPlanOwnedByPane } from '@views/pane/pane'
 import {
   selectPane,
@@ -604,8 +605,7 @@ interface PinStamped<T> {
 
 export interface StatusSplit {
   // status id -> its tabs in section order: loaded ones first, then the unloaded ones.
-  // Inside each of the two: pinned ones by pin time (oldest first), then the unpinned
-  // ones in tree order
+  // Inside each of the two: by date, oldest first
   groups: Record<string, TabNode[]>
   // the tree with the grouped tabs removed; containers are copies (the live tree is untouched)
   rest: SidebarNode[]
@@ -613,11 +613,11 @@ export interface StatusSplit {
 
 // Split the whole sidebar by work status. A tab with a status (hand-set or from its
 // ticket) that passes `keep` moves out of its place into its status group, wherever it
-// sits: pinned or not, inside a pinned container or not. Its pin time is its own, else
-// the nearest pinned ancestor's. Nodes that fail `keep` stay where they are.
+// sits: pinned or not, inside a pinned container or not. Nodes that fail `keep` stay where
+// they are.
 export function splitTreeByStatus(tree: SidebarNode[], keep: (n: SidebarNode) => boolean): StatusSplit {
-  const stamped: Record<string, PinStamped<TabNode>[]> = {}
-  const walk = (nodes: SidebarNode[], ancestorAt: number | undefined): SidebarNode[] => {
+  const found: Record<string, TabNode[]> = {}
+  const walk = (nodes: SidebarNode[]): SidebarNode[] => {
     const out: SidebarNode[] = []
     for (const n of nodes) {
       if (!keep(n)) {
@@ -630,29 +630,22 @@ export function splitTreeByStatus(tree: SidebarNode[], keep: (n: SidebarNode) =>
           out.push(n)
           continue
         }
-        const at = (n.pinned ? n.pinnedAt : undefined) ?? ancestorAt
-        if (!stamped[status]) stamped[status] = []
-        stamped[status].push({ node: n, at })
+        if (!found[status]) found[status] = []
+        found[status].push(n)
         continue
       }
       if (!isContainer(n)) {
         out.push(n)
         continue
       }
-      const at = n.pinned && n.pinnedAt !== undefined ? n.pinnedAt : ancestorAt
-      out.push({ ...n, children: walk(n.children, at) })
+      out.push({ ...n, children: walk(n.children) })
     }
     return out
   }
-  const rest = walk(tree, undefined)
+  const rest = walk(tree)
   const groups: Record<string, TabNode[]> = {}
-  for (const id of Object.keys(stamped)) {
-    const entries = stamped[id]
-    const pinned = entries
-      .filter((e) => e.at !== undefined)
-      .sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
-    const unpinned = entries.filter((e) => e.at === undefined)
-    const ordered = [...pinned, ...unpinned].map((e) => e.node)
+  for (const id of Object.keys(found)) {
+    const ordered = byDate(found[id])
     groups[id] = [...ordered.filter((t) => !isTabUnloaded(t)), ...ordered.filter(isTabUnloaded)]
   }
   return { groups, rest }

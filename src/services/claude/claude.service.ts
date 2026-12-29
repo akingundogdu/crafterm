@@ -12,7 +12,9 @@ import {
   broadcastClaudeSessionsChanged,
   broadcastClaudeWaitingChanged,
   scanWaitingDir,
-  endsWithQuestion
+  endsWithQuestion,
+  findTranscripts,
+  firstRecordDate
 } from './claude.utils'
 
 // Claude usage + session domain logic (claude:*). Pure logic + per-session caches +
@@ -309,6 +311,22 @@ export class ClaudeService {
       return null
     }
     return null
+  }
+
+  // When each of the sessions started (epoch ms). A session without a readable transcript is
+  // absent. Null when the lookup as a whole failed; no projects dir just means no sessions.
+  sessionDates(sessionIds: string[]): Record<string, number> | null {
+    try {
+      const dates = new Map<string, number>()
+      for (const { sessionId, path } of findTranscripts(sessionIds)) {
+        const at = firstRecordDate(path)
+        if (at !== null) dates.set(sessionId, Math.min(at, dates.get(sessionId) ?? at))
+      }
+      return Object.fromEntries(dates)
+    } catch (err) {
+      console.error('[claude] session date lookup failed:', err)
+      return null
+    }
   }
 
   // All Claude sessions across projects, newest first, with a short summary + cwd.

@@ -162,6 +162,7 @@ export const Channel = {
   Claude: {
     LatestSession: 'claude:latestSession',
     SessionCwd: 'claude:sessionCwd',
+    SessionDates: 'claude:sessionDates',
     Sessions: 'claude:sessions',
     SessionTitle: 'claude:sessionTitle',
     SessionStatus: 'claude:sessionStatus',
@@ -440,6 +441,7 @@ export const channels = {
     string | null
   >(),
   [Channel.Claude.SessionCwd]: rpc<{ sessionId: string }, string | null>(),
+  [Channel.Claude.SessionDates]: rpc<{ sessionIds: string[] }, Record<string, number> | null>(),
   [Channel.Claude.Sessions]: rpc<void, ClaudeSession[]>(),
   [Channel.Claude.SessionTitle]: rpc<{ cwd: string; sessionId: string }, string | null>(),
   [Channel.Claude.SessionStatus]: rpc<

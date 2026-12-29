@@ -8,6 +8,7 @@ class ClaudeClient extends BaseClient {
   latestSession = (cwd?: string, since?: number, ofSession?: string) =>
     this.call(Channel.Claude.LatestSession, { cwd, since, ofSession })
   sessionCwd = (sessionId: string) => this.call(Channel.Claude.SessionCwd, { sessionId })
+  sessionDates = (sessionIds: string[]) => this.call(Channel.Claude.SessionDates, { sessionIds })
   sessions = () => this.call(Channel.Claude.Sessions)
   sessionTitle = (cwd: string, sessionId: string) => this.call(Channel.Claude.SessionTitle, { cwd, sessionId })
   sessionStatus = (cwd: string, sessionId: string) =>

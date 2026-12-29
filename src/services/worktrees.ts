@@ -18,6 +18,7 @@ import {
 } from '@views/state/state'
 import { persistence } from '@repositories/persistence.service'
 import { makeFolder, allTabs, projectOf } from '@views/tree/tree'
+import { nextCreatedAt } from '@views/tree/date-order'
 import {
   SLACK_FOLDER_NAME,
   findSlackFolder,
@@ -155,6 +156,7 @@ async function reconcileProject(p: ProjectNode): Promise<boolean> {
         color: null,
         collapsed: false,
         pinned: false,
+        createdAt: nextCreatedAt(),
         children: [],
         branch,
         worktreePath: path,

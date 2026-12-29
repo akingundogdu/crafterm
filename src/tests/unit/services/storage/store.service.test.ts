@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { chmodSync, existsSync, readdirSync, statSync, writeFileSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync, rmSync } from 'node:fs'
 import { StoreService } from '@services/store/store.service'
 import { stateDir, statePath } from '@core/services/paths/paths.service'
 import type { SavedState } from '@repositories/state.types'
@@ -9,7 +9,7 @@ import type { SavedState } from '@repositories/state.types'
 // — see src/tests/setup.ts.)
 
 const store = new StoreService()
-const saved = { schemaVersion: 4, tree: [] } as unknown as SavedState
+const saved = { schemaVersion: 5, tree: [] } as unknown as SavedState
 const mode = (p: string): number => statSync(p).mode & 0o777
 
 describe('StoreService.save file permissions', () => {
@@ -55,5 +55,19 @@ describe('StoreService.save file permissions', () => {
     const backup = readdirSync(dir).find((f) => f.startsWith('crafterm-state.backup-'))
     expect(backup).toBeTruthy()
     expect(mode(`${dir}/${backup}`)).toBe(0o600)
+  })
+
+  it('backs up a state from before the creation dates once, unchanged, and a current one never', () => {
+    const backups = (): string[] => readdirSync(stateDir()).filter((f) => f.startsWith('crafterm-state.backup-'))
+    for (const f of backups()) rmSync(`${stateDir()}/${f}`)
+    const old = JSON.stringify({ schemaVersion: 4, tree: [] })
+    writeFileSync(statePath(), old)
+
+    store.load()
+    store.save(saved)
+    store.load()
+
+    expect(backups()).toHaveLength(1)
+    expect(readFileSync(`${stateDir()}/${backups()[0]}`, 'utf8')).toBe(old)
   })
 })

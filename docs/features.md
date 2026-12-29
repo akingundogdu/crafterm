@@ -218,7 +218,8 @@ Three process-level layers:
 - **Pinned section + breadcrumbs** — **Verify:** pin → moves to Pinned w/ crumb.
 - **Group headers / ungrouped / set-group / drag-to-group** — **Verify:** set group → bucketed under header.
 - **Group by recency (Today/Yesterday/Earlier)** — **Verify:** enable → buckets by activity.
-- **Loaded first in status sections** — in every work-status section (In progress, Review, ...) the terminals that are running come first and the unloaded ones below them; inside each part pinned ones stay first. **Verify:** unload a terminal → its row drops below the running ones; open it → it moves back up.
+- **Ordered by date** — every section (status sections, Pinned, Free, groups, recency buckets) and the children of every container show the oldest item first and the newest at the bottom, by creation time. An item dragged before/after another stays there; dropped into a container or on empty space it goes back to its date position. **Verify:** new terminal → appears at the bottom of its list; drag it up → stays there after a restart.
+- **Loaded first in status sections** — in every work-status section (In progress, Review, ...) the terminals that are running come first and the unloaded ones below them; inside each part the order is by date, pinned or not. **Verify:** unload a terminal → its row drops below the running ones; open it → it moves back up.
 
 ### Keyboard, rename, DnD, context menu
 - **Arrow nav + Enter + Cmd+1..9** — **Verify:** arrows move; Enter activates/toggles; Cmd+N jumps.
@@ -424,7 +425,7 @@ Three process-level layers:
 - **sound:play/event; notify (skip if focused, click→focus-pane); zsh:commands; monaco:theme; todo:read/write; backlog:read; ide:open; open-external; markdown:open; shell:revealPath** — **Verify:** each.
 
 ### Persistence
-- **store:load/save (atomic temp+rename); stateDir ~/.crafterm[-dev]; SCHEMA_VERSION=4 backup-on-mismatch** — **Verify:** state round-trips; bad version backed up.
+- **store:load/save (atomic temp+rename); stateDir ~/.crafterm[-dev]; SCHEMA_VERSION=5 backup-on-mismatch** — **Verify:** state round-trips; bad version backed up.
 - **Layout serialization (cwd/claude/bgColor/projectId/status/role/dailyTask…); notifications 24h cap 50; debounced 300ms save + persistNow on app:quitting; loadSettings (safe typed) + action-menu auto-migrate** — **Verify:** restart restores everything; new builtins appear.
 - **Test isolation** — `stateDir` honors the `CRAFTERM_STATE_DIR` env override (used by the unit/e2e harness); unset → `~/.crafterm` (dev: `~/.crafterm-dev`). **Verify:** env override → temp dir; unset → `~/.crafterm`.
 
