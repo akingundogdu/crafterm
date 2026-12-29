@@ -7,6 +7,7 @@ import { persistence } from '@repositories/persistence.service'
 import { createPane } from '@views/pane/pane'
 import { renderContent } from '@views/screens/content/content'
 import { activatePageOfPane, findTabByPane, pageOfPane, singlePage, splitInLayout } from '@views/tree/tree'
+import { nextCreatedAt } from '@views/tree/date-order'
 import type {
   WorktreeNode,
   ProjectNode,
@@ -182,6 +183,7 @@ export async function openProcessView(stableId: string): Promise<void> {
     titleLocked: true,
     color: null,
     pinned: false,
+    createdAt: nextCreatedAt(),
     ...singlePage({ type: 'leaf', paneId: id })
   }
   found.holder.children.push(tab)

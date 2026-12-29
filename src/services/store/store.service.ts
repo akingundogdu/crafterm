@@ -15,7 +15,7 @@ import type { SavedState } from '@repositories/state.types'
 // Bumped when the persisted shape changes (kept in sync with the renderer's
 // SCHEMA_VERSION in state.ts). State whose schemaVersion is below this is backed
 // up once before the renderer migrates and overwrites it on the next save.
-const SCHEMA_VERSION = 4
+const SCHEMA_VERSION = 5
 
 // The blob holds DB and SSH connection passwords in the clear, so it must not be readable
 // by other accounts on the machine. Applied to the state file and to its backups.

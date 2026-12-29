@@ -76,7 +76,9 @@ export interface SavedTabNode {
   titleLocked: boolean
   color: string | null
   pinned: boolean
-  pinnedAt?: number // epoch ms when pinned; orders the Pinned area
+  pinnedAt?: number // epoch ms when pinned
+  createdAt?: number // epoch ms; absent = not dated yet
+  orderAt?: number // sort position set by a manual drag
   // The first page's layout. A single-page tab with the default page title is
   // saved with this field alone, so state from before pages loads unchanged.
   root: SavedNode
@@ -95,7 +97,9 @@ export interface SavedFolder {
   color: string | null
   collapsed: boolean
   pinned: boolean
-  pinnedAt?: number
+  pinnedAt?: number // epoch ms when pinned
+  createdAt?: number // epoch ms; absent = not dated yet
+  orderAt?: number // sort position set by a manual drag
   children: SavedSidebarNode[]
   group?: string
   feature?: string // worktree/feature folder marker (the branch name)
@@ -152,7 +156,9 @@ export interface SavedProject {
   color: string | null
   collapsed: boolean
   pinned: boolean
-  pinnedAt?: number
+  pinnedAt?: number // epoch ms when pinned
+  createdAt?: number // epoch ms; absent = not dated yet
+  orderAt?: number // sort position set by a manual drag
   children: SavedSidebarNode[]
   path: string
   command?: string
@@ -186,7 +192,9 @@ export interface SavedWorktree {
   color: string | null
   collapsed: boolean
   pinned: boolean
-  pinnedAt?: number
+  pinnedAt?: number // epoch ms when pinned
+  createdAt?: number // epoch ms; absent = not dated yet
+  orderAt?: number // sort position set by a manual drag
   children: SavedSidebarNode[]
   group?: string
   branch: string

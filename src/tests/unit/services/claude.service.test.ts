@@ -284,3 +284,65 @@ describe('ClaudeService.sessionStatus', () => {
     expect(service.sessionStatus(cwd, 'session')).toBe('in-progress')
   })
 })
+
+// sessionDates tells when sessions started, for sidebar tabs saved without a date.
+describe('ClaudeService.sessionDates', () => {
+  let root: string
+  const service = new ClaudeService()
+  const at = (iso: string): string => JSON.stringify({ type: 'user', timestamp: iso })
+  const write = (proj: string, id: string, content: string): void => {
+    mkdirSync(join(root, proj), { recursive: true })
+    writeFileSync(join(root, proj, `${id}.jsonl`), content)
+  }
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'crafterm-claude-dates-'))
+    process.env.CRAFTERM_CLAUDE_DIR = root
+  })
+  afterEach(() => {
+    delete process.env.CRAFTERM_CLAUDE_DIR
+    rmSync(root, { recursive: true, force: true })
+    vi.restoreAllMocks()
+  })
+
+  it('returns the first valid timestamp of each session, over all project dirs', () => {
+    write('-w-a', 's1', [at('2026-01-02T03:04:05.678Z'), at('2026-01-01T00:00:00.000Z')].join('\n'))
+    write('-w-b', 's2', ['{"type":"summary"}', 'null', '{broken', '{"timestamp":"soon"}', '{"timestamp":5}', at('2026-02-01T00:00:00.000Z')].join('\n'))
+    write('-w-b', 'other', at('2026-03-01T00:00:00.000Z'))
+    expect(service.sessionDates(['s1', 's2', 'missing'])).toEqual({
+      s1: Date.parse('2026-01-02T03:04:05.678Z'),
+      s2: Date.parse('2026-02-01T00:00:00.000Z')
+    })
+  })
+
+  it('takes the earliest date of a session with files in two project dirs', () => {
+    write('-w-a', 's1', at('2026-01-02T00:00:00.000Z'))
+    write('-w-b', 's1', at('2026-01-01T00:00:00.000Z'))
+    expect(service.sessionDates(['s1'])).toEqual({ s1: Date.parse('2026-01-01T00:00:00.000Z') })
+  })
+
+  it('reads past a long first record, but only the head of the file', () => {
+    const long = (size: number): string => JSON.stringify({ type: 'x', text: 'y'.repeat(size) })
+    write('-w-a', 'near', [long(100_000), at('2026-01-01T00:00:00.000Z')].join('\n'))
+    write('-w-a', 'far', [long(300_000), at('2026-01-01T00:00:00.000Z')].join('\n'))
+    write('-w-a', 'cut', JSON.stringify({ text: 'y'.repeat(300_000), timestamp: '2026-01-01T00:00:00.000Z' }))
+    expect(service.sessionDates(['near', 'far', 'cut'])).toEqual({ near: Date.parse('2026-01-01T00:00:00.000Z') })
+  })
+
+  it('leaves out empty and unreadable files and ids that are not plain ids', () => {
+    write('-w-a', 'empty', '')
+    mkdirSync(join(root, '-w-a', 'dir.jsonl'))
+    writeFileSync(join(root, 'plain-file'), 'x')
+    write('-w-a', 'a.b', at('2026-01-01T00:00:00.000Z'))
+    expect(service.sessionDates(['empty', 'dir', 'a.b', '../-w-a/empty', ''])).toEqual({})
+  })
+
+  it('finds nothing without a projects dir, and returns null when it cannot be read', () => {
+    process.env.CRAFTERM_CLAUDE_DIR = join(root, 'none')
+    expect(service.sessionDates(['s1'])).toEqual({})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    writeFileSync(join(root, 'file'), 'x')
+    process.env.CRAFTERM_CLAUDE_DIR = join(root, 'file')
+    expect(service.sessionDates(['s1'])).toBeNull()
+  })
+})

@@ -143,6 +143,14 @@ function serializePages(tab: TabNode): Pick<SavedTabNode, 'root' | 'pages' | 'ac
   }
 }
 
+// An undated node (createdAt 0) is saved without a date, so the next launch looks it up again.
+function serializeDates(node: SidebarNode): Pick<SavedSidebarNode, 'createdAt' | 'orderAt'> {
+  return {
+    ...(node.createdAt > 0 ? { createdAt: node.createdAt } : {}),
+    ...(node.orderAt !== undefined ? { orderAt: node.orderAt } : {})
+  }
+}
+
 function serializeNode(node: SidebarNode): SavedSidebarNode {
   if (node.kind === 'tab') {
     return {
@@ -152,6 +160,7 @@ function serializeNode(node: SidebarNode): SavedSidebarNode {
       color: node.color,
       pinned: node.pinned,
       ...(node.pinnedAt !== undefined ? { pinnedAt: node.pinnedAt } : {}),
+      ...serializeDates(node),
       ...serializePages(node),
       status: isTabUnloaded(node) ? 'idle' : (node.status ?? deriveTabStatus(tabPaneIds(node))),
       ...(node.detailsOpen ? { detailsOpen: true } : {}),
@@ -168,6 +177,7 @@ function serializeNode(node: SidebarNode): SavedSidebarNode {
       collapsed: node.collapsed,
       pinned: node.pinned,
       ...(node.pinnedAt !== undefined ? { pinnedAt: node.pinnedAt } : {}),
+      ...serializeDates(node),
       children: node.children.map(serializeNode),
       path: node.path,
       ...(node.command ? { command: node.command } : {}),
@@ -195,6 +205,7 @@ function serializeNode(node: SidebarNode): SavedSidebarNode {
       collapsed: node.collapsed,
       pinned: node.pinned,
       ...(node.pinnedAt !== undefined ? { pinnedAt: node.pinnedAt } : {}),
+      ...serializeDates(node),
       children: node.children.map(serializeNode),
       branch: node.branch,
       worktreePath: node.worktreePath,
@@ -215,6 +226,7 @@ function serializeNode(node: SidebarNode): SavedSidebarNode {
     collapsed: node.collapsed,
     pinned: node.pinned,
     ...(node.pinnedAt !== undefined ? { pinnedAt: node.pinnedAt } : {}),
+    ...serializeDates(node),
     children: node.children.map(serializeNode),
     ...(node.group ? { group: node.group } : {}),
     ...(node.feature ? { feature: node.feature } : {}),
@@ -229,7 +241,7 @@ function serializeNode(node: SidebarNode): SavedSidebarNode {
 
 // Bumped when the persisted shape changes. Main backs up the state file once
 // before loading any state whose schemaVersion is below this (migrate-on-load).
-const SCHEMA_VERSION = 4
+const SCHEMA_VERSION = 5
 
 // Timed for the profiler: this walks the tree into a fresh SavedState and hands
 // roughly a megabyte to main, and the state file grows over a session — so the cost

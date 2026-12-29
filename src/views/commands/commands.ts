@@ -72,6 +72,7 @@ import {
   singlePage,
   tabPaneIds
 } from '@views/tree/tree'
+import { dropPosition, flattenNodes, nextCreatedAt } from '@views/tree/date-order'
 import { findProjectByPath } from '@views/catalog/catalog'
 import { resolveWorkStatuses, workStatusActionFor } from '@views/work-status/work-status'
 import type { WorkStatusAction } from '@views/types/types'
@@ -347,6 +348,7 @@ async function createTab(
     titleLocked: !!opts.titleLocked,
     color: null,
     pinned: false,
+    createdAt: nextCreatedAt(),
     ...singlePage({ type: 'leaf', paneId })
   }
   const list = parentFolderId ? folderChildren(parentFolderId) : state.tree
@@ -534,6 +536,7 @@ export async function runApplications(
       titleLocked: true,
       color: null,
       pinned: false,
+      createdAt: nextCreatedAt(),
       ...singlePage(root)
     }
     list.push(tab)
@@ -651,6 +654,7 @@ export async function createFeature(
       titleLocked: true,
       color: null,
       pinned: false,
+      createdAt: nextCreatedAt(),
       ...singlePage(root)
     }
     list.push(tab)
@@ -1016,6 +1020,7 @@ function hostDocInNewTab(id: string, title: string): void {
     titleLocked: true,
     color: null,
     pinned: false,
+    createdAt: nextCreatedAt(),
     ...singlePage({ type: 'leaf', paneId: id })
   }
   state.tree.push(tab)
@@ -1072,6 +1077,7 @@ export function openMarkdownInGroup(originPaneId: string, absPath: string): void
     titleLocked: true,
     color: null,
     pinned: false,
+    createdAt: nextCreatedAt(),
     ...singlePage({ type: 'leaf', paneId: docId })
   }
   const originTab = findTabByPane(state.tree, originPaneId)
@@ -2443,6 +2449,15 @@ export function toggleTabDetails(tabId: string): void {
 
 // ---- Drag & drop move ----
 
+// Keeps a node dropped before or after `target` next to it, in every section.
+function orderBeside(node: SidebarNode, target: SidebarNode, mode: 'before' | 'after'): void {
+  const others = flattenNodes(state.tree).filter((n) => n !== node)
+  const position = dropPosition(others, target, mode)
+  if (!position) return
+  node.orderAt = position.orderAt
+  for (const shift of position.shifted) shift.node.orderAt = shift.orderAt
+}
+
 export function moveNode(dragId: string, targetId: string | null, mode: DropMode): void {
   const src = findById(state.tree, dragId)
   if (!src) return
@@ -2454,6 +2469,7 @@ export function moveNode(dragId: string, targetId: string | null, mode: DropMode
   if (targetId === null) {
     destList = state.tree
     destIndex = state.tree.length
+    delete src.node.orderAt
   } else {
     if (targetId === dragId) return
     const tgt = findById(state.tree, targetId)
@@ -2470,6 +2486,7 @@ export function moveNode(dragId: string, targetId: string | null, mode: DropMode
       tgt.node.collapsed = false // reveal where the item landed
       destList = tgt.node.children
       destIndex = tgt.node.children.length
+      delete src.node.orderAt
     } else {
       // parent of the target = the list it lives in
       const parentFolderDepth = parentDepthOfList(tgt.parent)
@@ -2479,6 +2496,7 @@ export function moveNode(dragId: string, targetId: string | null, mode: DropMode
       }
       destList = tgt.parent
       destIndex = tgt.index + (mode === 'after' ? 1 : 0)
+      orderBeside(src.node, tgt.node, mode)
     }
   }
 

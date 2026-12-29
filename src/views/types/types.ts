@@ -251,7 +251,9 @@ export interface TabNode {
   titleLocked: boolean
   color: NodeColor
   pinned: boolean
-  pinnedAt?: number // epoch ms when pinned; orders the Pinned area, oldest first
+  pinnedAt?: number // epoch ms when pinned
+  createdAt: number // epoch ms; orders every sidebar section, oldest first (0 = not dated yet)
+  orderAt?: number // sort position set by a manual drag; wins over createdAt
   // The tab's pages, in strip order. Never empty.
   pages: TabPage[]
   activePageId: string
@@ -279,7 +281,9 @@ export interface FolderNode {
   color: NodeColor
   collapsed: boolean
   pinned: boolean
-  pinnedAt?: number // epoch ms when pinned; orders the Pinned area, oldest first
+  pinnedAt?: number // epoch ms when pinned
+  createdAt: number // epoch ms; orders every sidebar section, oldest first (0 = not dated yet)
+  orderAt?: number // sort position set by a manual drag; wins over createdAt
   children: SidebarNode[]
   group?: string // optional group (workspace) label for the top-level header
   feature?: string // when set, this is a feature/worktree folder (the branch name)
@@ -307,7 +311,9 @@ export interface ProjectNode {
   color: NodeColor
   collapsed: boolean
   pinned: boolean
-  pinnedAt?: number // epoch ms when pinned; orders the Pinned area, oldest first
+  pinnedAt?: number // epoch ms when pinned
+  createdAt: number // epoch ms; orders every sidebar section, oldest first (0 = not dated yet)
+  orderAt?: number // sort position set by a manual drag; wins over createdAt
   children: SidebarNode[]
   path: string // project working directory (cmd+T opens here)
   command?: string // optional startup command (e.g. claude)
@@ -370,7 +376,9 @@ export interface WorktreeNode {
   color: NodeColor
   collapsed: boolean
   pinned: boolean
-  pinnedAt?: number // epoch ms when pinned; orders the Pinned area, oldest first
+  pinnedAt?: number // epoch ms when pinned
+  createdAt: number // epoch ms; orders every sidebar section, oldest first (0 = not dated yet)
+  orderAt?: number // sort position set by a manual drag; wins over createdAt
   children: SidebarNode[]
   group?: string
   branch: string // the worktree's branch (was FolderNode.feature)

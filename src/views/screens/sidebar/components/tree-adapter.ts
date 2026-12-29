@@ -1,6 +1,7 @@
 import type { SidebarNode } from '@views/types/types'
 import type { TreeAdapter, DropPos } from '@views/components/treeview/treeview'
 import { state, paneActions } from '@views/state/spine'
+import { byDate } from '@views/tree/date-order'
 import { selectTab, toggleCollapse, setNodeColor, setNodeName, moveNode } from '@views/commands/commands'
 import {
   PROJECT_SVG,
@@ -60,7 +61,7 @@ export function buildAdapter(ctx: AdapterContext): TreeAdapter<SidebarNode> {
     isContainer: (n) => n.kind === 'folder' || n.kind === 'project' || n.kind === 'worktree',
     children: (n) =>
       n.kind === 'folder' || n.kind === 'project' || n.kind === 'worktree'
-        ? n.children.filter(ctx.passesArchiveFilter)
+        ? byDate(n.children.filter(ctx.passesArchiveFilter))
         : [],
     collapsed: (n) => (n.kind === 'tab' ? false : n.collapsed),
     color: (n) => n.color,

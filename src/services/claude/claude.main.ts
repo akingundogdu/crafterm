@@ -20,6 +20,7 @@ export class ClaudeController extends BaseService {
       this.service.latestSession(cwd, since, ofSession)
     )
     this.handle(Channel.Claude.SessionCwd, ({ sessionId }) => this.service.sessionCwd(sessionId))
+    this.handle(Channel.Claude.SessionDates, ({ sessionIds }) => this.service.sessionDates(sessionIds))
     this.handle(Channel.Claude.Sessions, () => this.service.sessions())
     this.handle(Channel.Claude.WatchSessions, ({ cwd }) => this.service.watchSessions(cwd))
     this.service.watchWaiting(claudeWaitingDir())

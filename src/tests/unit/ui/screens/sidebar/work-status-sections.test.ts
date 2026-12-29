@@ -63,6 +63,7 @@ const STATUSES: WorkStatus[] = [
 ]
 
 interface TabOptions {
+  createdAt?: number
   pinned?: boolean
   pinnedAt?: number
   marked?: string
@@ -77,6 +78,7 @@ const tab = (id: string, opts: TabOptions = {}): TabNode => ({
   titleLocked: false,
   color: null,
   pinned: !!opts.pinned,
+  createdAt: opts.createdAt ?? 0,
   ...(opts.pinnedAt !== undefined ? { pinnedAt: opts.pinnedAt } : {}),
   pages: [
     {
@@ -98,6 +100,7 @@ const folder = (id: string, children: SidebarNode[], opts: { pinned?: boolean; p
   color: null,
   collapsed: false,
   pinned: !!opts.pinned,
+  createdAt: 0,
   ...(opts.pinnedAt !== undefined ? { pinnedAt: opts.pinnedAt } : {}),
   children
 })
@@ -141,14 +144,14 @@ describe('status sections', () => {
     expect(sections.find((s) => s.header?.textContent === 'Pinned')?.nodes.map((n) => n.id)).toEqual(['c'])
   })
 
-  it('moves an unpinned tab from anywhere into its section, pinned first by pin time, then tree order', () => {
+  it('moves an unpinned tab from anywhere into its section, by date whether pinned or not', () => {
     spine.state.tree = [
-      tab('u1', { marked: 'now' }),
-      folder('f', [tab('p2', { marked: 'now', pinned: true, pinnedAt: 20 })]),
-      tab('p1', { marked: 'now', pinned: true, pinnedAt: 10 }),
-      tab('u2', { marked: 'now' })
+      tab('u1', { marked: 'now', createdAt: 100 }),
+      folder('f', [tab('p2', { marked: 'now', createdAt: 400, pinned: true, pinnedAt: 20 })]),
+      tab('p1', { marked: 'now', createdAt: 300, pinned: true, pinnedAt: 10 }),
+      tab('u2', { marked: 'now', createdAt: 200 })
     ]
-    expect(statusIds(buildSections(keepAll), 'now')).toEqual(['p1', 'p2', 'u1', 'u2'])
+    expect(statusIds(buildSections(keepAll), 'now')).toEqual(['u1', 'u2', 'p1', 'p2'])
   })
 
   it('lists loaded tabs before unloaded ones in every status section', () => {
@@ -164,14 +167,14 @@ describe('status sections', () => {
     expect(statusIds(sections, 'review')).toEqual(['r2', 'r1'])
   })
 
-  it('keeps pinned tabs first inside the loaded and the unloaded part', () => {
+  it('orders the loaded and the unloaded part by date, not by pin', () => {
     spine.state.tree = [
-      tab('off', { marked: 'now', unloaded: true }),
-      tab('on', { marked: 'now' }),
-      tab('pinned-off', { marked: 'now', pinned: true, pinnedAt: 1, unloaded: true }),
-      tab('pinned-on', { marked: 'now', pinned: true, pinnedAt: 2 })
+      tab('pinned-off', { marked: 'now', createdAt: 400, pinned: true, pinnedAt: 1, unloaded: true }),
+      tab('pinned-on', { marked: 'now', createdAt: 300, pinned: true, pinnedAt: 2 }),
+      tab('off', { marked: 'now', createdAt: 200, unloaded: true }),
+      tab('on', { marked: 'now', createdAt: 100 })
     ]
-    expect(statusIds(buildSections(keepAll), 'now')).toEqual(['pinned-on', 'on', 'pinned-off', 'off'])
+    expect(statusIds(buildSections(keepAll), 'now')).toEqual(['on', 'pinned-on', 'off', 'pinned-off'])
   })
 
   it('counts a tab with one running page as loaded', () => {
@@ -181,12 +184,12 @@ describe('status sections', () => {
     expect(statusIds(buildSections(keepAll), 'now')).toEqual(['partly', 'off'])
   })
 
-  it('gives a tab inside a pinned container the container pin time', () => {
+  it('uses the date of a tab inside a pinned container, not a pin time', () => {
     spine.state.tree = [
-      folder('pf', [tab('x', { marked: 'review' })], { pinned: true, pinnedAt: 3 }),
-      tab('y', { marked: 'review', pinned: true, pinnedAt: 1 })
+      folder('pf', [tab('y', { marked: 'review', createdAt: 200 })], { pinned: true, pinnedAt: 1 }),
+      tab('x', { marked: 'review', createdAt: 100, pinned: true, pinnedAt: 3 })
     ]
-    expect(statusIds(buildSections(keepAll), 'review')).toEqual(['y', 'x'])
+    expect(statusIds(buildSections(keepAll), 'review')).toEqual(['x', 'y'])
   })
 
   it('removes grouped tabs from their old place and leaves the live tree untouched', () => {

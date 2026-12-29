@@ -34,7 +34,7 @@ describe('serialize / persist', () => {
     expect(saveState).toHaveBeenCalledTimes(1)
     expect(saveState.mock.calls[0][0]).toBe('store:save') // channel
     const payload = saveState.mock.calls[0][1] // data is the send payload
-    expect(payload.schemaVersion).toBe(4)
+    expect(payload.schemaVersion).toBe(5)
     expect(payload.tree).toEqual([])
     expect(payload.bookmarks).toEqual(bookmarks)
   })

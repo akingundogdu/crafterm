@@ -37,6 +37,8 @@ import {
   singlePage,
   tabHasPane
 } from '@views/tree/tree'
+import { savedDate } from '@views/tree/date-order'
+import { dateUndatedNodes, savedTabSessionIds } from '@views/tree/date-migration'
 import {
   shouldLoadAtStartup,
   savedLayoutHasPopout,
@@ -822,7 +824,13 @@ async function restorePages(
   return { pages, activePageId: pages[savedActivePageIndex(n, pages.length)].id }
 }
 
-export async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[]): Promise<SidebarNode[]> {
+// `sessionIdsByTab` collects the Claude session ids saved with each tab, by the tab's new id
+// (see dateUndatedNodes).
+export async function buildSidebar(
+  nodes: SavedSidebarNode[],
+  popouts: string[],
+  sessionIdsByTab: Map<string, string[]> = new Map()
+): Promise<SidebarNode[]> {
   const out: SidebarNode[] = []
   for (const n of nodes) {
     if (n.kind === 'tab') {
@@ -830,14 +838,18 @@ export async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[])
       // (decision: archived nodes don't open on restore). The preserved layout is
       // kept in dormantRoot so the session can be reactivated on demand.
       const archived = n.status === 'archived'
+      const id = uid('t')
+      sessionIdsByTab.set(id, savedTabSessionIds(n))
       out.push({
         kind: 'tab',
-        id: uid('t'),
+        id,
         title: n.title || 'zsh',
         titleLocked: !!n.titleLocked,
         color: n.color ?? null,
         pinned: !!n.pinned,
         pinnedAt: savedPinnedAt(n.pinnedAt),
+        createdAt: savedDate(n.createdAt) ?? 0,
+        orderAt: savedDate(n.orderAt),
         ...(await restorePages(n, archived, popouts)),
         ...(archived ? { status: 'archived' as const } : {}),
         detailsOpen: !!n.detailsOpen,
@@ -845,7 +857,7 @@ export async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[])
         markedStatus: savedMarkedStatus(n.markedStatus)
       })
     } else if (n.kind === 'project') {
-      const children = await buildSidebar(n.children, popouts)
+      const children = await buildSidebar(n.children, popouts, sessionIdsByTab)
       out.push({
         kind: 'project',
         // Reuse the persisted primary key so daily-task → project links survive a
@@ -856,6 +868,8 @@ export async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[])
         collapsed: !!n.collapsed,
         pinned: !!n.pinned,
         pinnedAt: savedPinnedAt(n.pinnedAt),
+        createdAt: savedDate(n.createdAt) ?? 0,
+        orderAt: savedDate(n.orderAt),
         children,
         path: n.path,
         command: n.command,
@@ -884,7 +898,7 @@ export async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[])
       })
     } else if (n.kind === 'worktree' || (n.kind === 'folder' && n.worktreePath)) {
       // First-class worktree node — or migrate an old folder-with-worktreePath.
-      const children = await buildSidebar(n.children, popouts)
+      const children = await buildSidebar(n.children, popouts, sessionIdsByTab)
       const branch = n.kind === 'worktree' ? n.branch : n.feature || n.name || ''
       out.push({
         kind: 'worktree',
@@ -894,6 +908,8 @@ export async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[])
         collapsed: !!n.collapsed,
         pinned: !!n.pinned,
         pinnedAt: savedPinnedAt(n.pinnedAt),
+        createdAt: savedDate(n.createdAt) ?? 0,
+        orderAt: savedDate(n.orderAt),
         children,
         group: n.group,
         branch,
@@ -907,7 +923,7 @@ export async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[])
         shell: n.shell
       })
     } else {
-      const children = await buildSidebar(n.children, popouts)
+      const children = await buildSidebar(n.children, popouts, sessionIdsByTab)
       out.push({
         kind: 'folder',
         id: uid('f'),
@@ -916,6 +932,8 @@ export async function buildSidebar(nodes: SavedSidebarNode[], popouts: string[])
         collapsed: !!n.collapsed,
         pinned: !!n.pinned,
         pinnedAt: savedPinnedAt(n.pinnedAt),
+        createdAt: savedDate(n.createdAt) ?? 0,
+        orderAt: savedDate(n.orderAt),
         children,
         group: n.group,
         feature: n.feature,
@@ -965,9 +983,10 @@ export async function init(): Promise<void> {
   // Restore the saved session tree. Guard it so a single failure can't leave the
   // app blank — we still fall back to whatever rebuilt, or a fresh terminal.
   const popouts: string[] = []
+  const sessionIdsByTab = new Map<string, string[]>()
   try {
     if (saved?.tree?.length) {
-      state.tree = stampLegacyPins(await buildSidebar(saved.tree, popouts))
+      state.tree = stampLegacyPins(await buildSidebar(saved.tree, popouts, sessionIdsByTab))
     } else if (saved?.tabs?.length) {
       // migrate legacy flat tab list
       for (const t of saved.tabs) {
@@ -979,6 +998,7 @@ export async function init(): Promise<void> {
           titleLocked: !!t.titleLocked,
           color: null,
           pinned: false,
+          createdAt: 0,
           ...singlePage(root)
         })
       }
@@ -991,6 +1011,8 @@ export async function init(): Promise<void> {
   // Must run AFTER the sidebar is rebuilt so existing ProjectNodes are picked up
   // by path-based dedup.
   if (saved) migrateLegacyState(saved)
+  // Before loadStartupTabs: that pass renders the sidebar and saves.
+  await dateUndatedNodes(state.tree, sessionIdsByTab, claudeService.sessionDates)
   await loadStartupTabs()
 
   // Start with nothing selected: the restored terminals stay in the sidebar and the
